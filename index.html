@@ -191,6 +191,7 @@
   <div class="controls hidden" id="frftControls">
     <div class="row">
       <button class="btn primary" id="frftPlayBtn">▶ Animate</button>
+      <button class="btn" id="frft2dBtn">2D Map</button>
       <div class="chips" id="frftAngleChips">
         <button class="btn active-outline" data-angle="0">0° Primes</button>
         <button class="btn" data-angle="30">30°</button>
@@ -360,7 +361,10 @@ const state = {
   pMax: 100,
   zeroTMax: 52,
   frftAngle: 0,
-  frftPMax: 300
+  frftPMax: 300,
+  frft2D: false,
+  frft2DImage: null,
+  frft2DKey: ''
 };
 
 function posToPMax(pos) {
@@ -402,6 +406,7 @@ const pMaxLabel = document.getElementById('pMaxLabel');
 const zeroTMaxLabel = document.getElementById('zeroTMaxLabel');
 const frftControls = document.getElementById('frftControls');
 const frftPlayBtn = document.getElementById('frftPlayBtn');
+const frft2dBtn = document.getElementById('frft2dBtn');
 const frftAngleSlider = document.getElementById('frftAngleSlider');
 const frftPMaxSlider = document.getElementById('frftPMaxSlider');
 const frftAngleLabel = document.getElementById('frftAngleLabel');
@@ -455,10 +460,17 @@ function syncSliders() {
   frftPMaxSlider.value = state.frftPMax;
   frftAngleLabel.textContent = `θ = ${state.frftAngle.toFixed(1)}°`;
   frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
+  frft2dBtn.classList.toggle('active-outline', state.frft2D);
   document.querySelectorAll('#frftAngleChips button').forEach(b => {
     const a = parseFloat(b.dataset.angle);
     b.classList.toggle('active-outline', Math.abs(state.frftAngle - a) < 0.6);
   });
+}
+
+function updateFrftHint() {
+  hint.textContent = state.frft2D
+    ? 'Bottom = 0° Primes   Top = 90° Zeros   Drag vertically to scrub θ'
+    : '0° = Primes (ln x)   →   90° = Zeta Zeros (t)   Purple = Re';
 }
 
 function updatePrimeHint() {
@@ -490,7 +502,7 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
   } else if (state.mode === 'primes') {
     updatePrimeHint();
   } else if (state.mode === 'frft') {
-    hint.textContent = '0° = Primes (ln x)   →   90° = Zeta Zeros (t)   Purple = Re';
+    updateFrftHint();
   } else {
     hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
@@ -539,6 +551,12 @@ frftPlayBtn.addEventListener('click', () => {
   }
   state.playing = !state.playing;
   updatePlayBtn();
+});
+frft2dBtn.addEventListener('click', () => {
+  state.frft2D = !state.frft2D;
+  updateFrftHint();
+  syncSliders();
+  render();
 });
 frftAngleSlider.addEventListener('input', () => {
   state.frftAngle = parseFloat(frftAngleSlider.value);
@@ -603,24 +621,36 @@ document.getElementById('presetChips').addEventListener('click', (e) => {
   render();
 });
 
-// Touch / pointer probe for Domain mode
+// Touch / pointer probe for Domain mode & vertical scrub for 2D FrFT
 let dragging = false;
 function updateProbe(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const fx = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
   const fy = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
+  if (state.mode === 'frft' && state.frft2D) {
+    const padT = 24, padB = 36;
+    const plotH = Math.max(1, rect.height - padT - padB);
+    const localY = clientY - rect.top - padT;
+    const frac = 1 - Math.min(Math.max(localY / plotH, 0), 1);
+    state.frftAngle = Math.round(frac * 90 * 5) / 5;
+    syncSliders();
+    render();
+    return;
+  }
   const { reMin, reMax, imMin, imMax } = state.domain;
   state.probe = [reMin + fx * (reMax - reMin), imMax - fy * (imMax - imMin)];
   render();
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (state.mode !== 'domain') return;
+  if (state.mode !== 'domain' && !(state.mode === 'frft' && state.frft2D)) return;
   dragging = true;
+  if (state.mode === 'frft') { state.playing = false; updatePlayBtn(); }
   canvas.setPointerCapture(e.pointerId);
   updateProbe(e.clientX, e.clientY);
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!dragging || state.mode !== 'domain') return;
+  if (!dragging) return;
+  if (state.mode !== 'domain' && !(state.mode === 'frft' && state.frft2D)) return;
   updateProbe(e.clientX, e.clientY);
 });
 canvas.addEventListener('pointerup', () => { dragging = false; });
@@ -1092,17 +1122,219 @@ function drawPrimes(w, h) {
 }
 
 const FRFT_LABEL_PRIMES = [2, 3, 5, 7, 11, 13, 19, 29, 43, 67, 101, 151, 227, 347, 521];
+const FRFT_U_MIN = 0.8;
+const FRFT_U_MAX = 17.6;
+const FRFT_S = 3.0;
+const FRFT_SIGMA = 0.065;
+
+function getFrFTActivePrimes(P) {
+  const logP = Math.log(Math.max(P, 2.01));
+  const active = [];
+  for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+    const pp = ALL_PRIME_POWERS[i];
+    if (pp[0] > P) break;
+    const wgt = 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.02)));
+    active.push([pp[1] * wgt, FRFT_S * pp[2]]);
+  }
+  return active;
+}
+
+function evalFrFTRow(alpha, active, steps, magsOut, resOut) {
+  const sigma = FRFT_SIGMA;
+  const sig2 = sigma * sigma;
+  const c = Math.cos(alpha);
+  const s = Math.sin(alpha);
+  const dr = sig2 * c;
+  const di = s;
+  const d2 = dr * dr + di * di;
+  const inv2Dr = dr / (2 * d2);
+  const inv2Di = -di / (2 * d2);
+
+  const qr = (c * dr + s * di) / d2;
+  const qi = (s * dr - c * di) / d2;
+  const qMag = Math.hypot(qr, qi);
+  const qAng = Math.atan2(qi, qr);
+  const prefR = sigma * Math.sqrt(qMag) * Math.cos(qAng * 0.5);
+  const prefI = sigma * Math.sqrt(qMag) * Math.sin(qAng * 0.5);
+
+  let maxMag = 1e-6;
+  const nActive = active.length;
+  for (let i = 0; i <= steps; i++) {
+    const u = FRFT_U_MIN + ((FRFT_U_MAX - FRFT_U_MIN) * i) / steps;
+    const u2 = u * u;
+    const numI = -s * sig2 * u2;
+    let sumR = 0, sumI = 0;
+
+    for (let j = 0; j < nActive; j++) {
+      const cn = active[j][0];
+      const x0 = active[j][1];
+      const baseR = -c * (x0 * x0 + u2);
+      const twoUX = 2 * u * x0;
+
+      const nr1 = baseR + twoUX;
+      const er1 = nr1 * inv2Dr - numI * inv2Di;
+      if (er1 > -28) {
+        const ei1 = nr1 * inv2Di + numI * inv2Dr;
+        const m1 = cn * Math.exp(er1);
+        sumR += m1 * Math.cos(ei1);
+        sumI += m1 * Math.sin(ei1);
+      }
+
+      const nr2 = baseR - twoUX;
+      const er2 = nr2 * inv2Dr - numI * inv2Di;
+      if (er2 > -28) {
+        const ei2 = nr2 * inv2Di + numI * inv2Dr;
+        const m2 = cn * Math.exp(er2);
+        sumR += m2 * Math.cos(ei2);
+        sumI += m2 * Math.sin(ei2);
+      }
+    }
+
+    const outR = prefR * sumR - prefI * sumI;
+    const outI = prefR * sumI + prefI * sumR;
+    const mag = Math.hypot(outR, outI);
+    magsOut[i] = mag;
+    if (resOut) resOut[i] = outR;
+    if (mag > maxMag) maxMag = mag;
+  }
+  return maxMag;
+}
+
+function buildFrFT2DBuffer(bw, bh, P) {
+  const off = document.createElement('canvas');
+  off.width = bw; off.height = bh;
+  const octx = off.getContext('2d');
+  const img = octx.createImageData(bw, bh);
+  const data = img.data;
+  const active = getFrFTActivePrimes(P);
+  const rowMags = new Float64Array(bw);
+
+  for (let r = 0; r < bh; r++) {
+    // Top row r=0 is 90 deg (Zeta Zeros), bottom row r=bh-1 is 0 deg (Primes)
+    const frac = 1 - r / (bh - 1);
+    const alpha = frac * (Math.PI / 2);
+    const rowMax = evalFrFTRow(alpha, active, bw - 1, rowMags, null);
+    const norm = Math.max(rowMax, 0.15);
+
+    // Hue shifts from cyan (190) at 0 deg -> violet (270) at 45 deg -> gold (46) at 90 deg
+    const hueDeg = frac < 0.5
+      ? 190 + (275 - 190) * (frac * 2)
+      : 275 + (46 - 275 + 360) * ((frac - 0.5) * 2);
+    const baseHue = (((hueDeg % 360) + 360) % 360) / 360;
+
+    for (let c = 0; c < bw; c++) {
+      // Gamma-boosted contrast so interference filaments and peaks both shine
+      const t = Math.min(Math.max(rowMags[c] / norm, 0), 1);
+      const v = Math.pow(t, 0.72);
+      // Slight hue warmth shift on brightest peaks + desaturate to near-white at peak
+      const sat = t > 0.78 ? Math.max(0.15, 0.92 - (t - 0.78) * 3.4) : 0.92;
+      const val = 0.04 + 0.96 * v;
+      const [R, G, B] = hsvToRgb(baseHue, sat, val);
+      const idx = (r * bw + c) * 4;
+      data[idx] = R; data[idx + 1] = G; data[idx + 2] = B; data[idx + 3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return off;
+}
+
+function drawFrFT2D(w, h) {
+  const padL = 34, padR = 14, padT = 24, padB = 36;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const bw = Math.min(320, Math.max(180, Math.round(plotW * 0.5)));
+  const bh = Math.min(180, Math.max(110, Math.round(plotH * 0.45)));
+  const key = `${bw}x${bh}:${state.frftPMax}`;
+  if (state.frft2DKey !== key) {
+    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax);
+    state.frft2DKey = key;
+  }
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(state.frft2DImage, padL, padT, plotW, plotH);
+
+  // Border around heatmap
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(padL, padT, plotW, plotH);
+
+  const toX = (u) => padL + ((u - FRFT_U_MIN) / (FRFT_U_MAX - FRFT_U_MIN)) * plotW;
+
+  // Top labels: Zeta Zeros (gold, at 90 deg)
+  ctx.save();
+  ctx.font = '10px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(250,204,21,0.92)';
+  for (let idx = 0; idx < 11; idx++) {
+    const u = ZEROS_100[idx] / FRFT_S;
+    if (u < FRFT_U_MIN || u > FRFT_U_MAX) continue;
+    const x = toX(u);
+    ctx.fillText(`ρ${idx + 1}`, x, padT - 7);
+    ctx.strokeStyle = 'rgba(250,204,21,0.45)';
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + 5); ctx.stroke();
+  }
+
+  // Bottom labels: Primes (cyan, at 0 deg)
+  ctx.fillStyle = 'rgba(56,217,245,0.92)';
+  for (const p of FRFT_LABEL_PRIMES) {
+    if (p > state.frftPMax) break;
+    const u = FRFT_S * Math.log(p);
+    if (u < FRFT_U_MIN || u > FRFT_U_MAX) continue;
+    const x = toX(u);
+    ctx.fillText(String(p), x, padT + plotH + 14);
+    ctx.strokeStyle = 'rgba(56,217,245,0.45)';
+    ctx.beginPath(); ctx.moveTo(x, padT + plotH - 5); ctx.lineTo(x, padT + plotH); ctx.stroke();
+  }
+
+  // Left axis angle ticks: 0 deg (bottom) -> 90 deg (top)
+  ctx.fillStyle = 'rgba(255,255,255,0.65)';
+  ctx.textAlign = 'right';
+  for (const deg of [0, 30, 45, 60, 90]) {
+    const y = padT + (1 - deg / 90) * plotH;
+    ctx.fillText(`${deg}°`, padL - 5, y + 3);
+  }
+
+  // Live horizontal slice line at current state.frftAngle
+  const sliceY = padT + (1 - state.frftAngle / 90) * plotH;
+  ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(padL, sliceY); ctx.lineTo(padL + plotW, sliceY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Slice angle badge
+  const badgeText = `θ = ${state.frftAngle.toFixed(1)}°`;
+  const bwBadge = 64, bhBadge = 18;
+  const bx = padL + plotW - bwBadge - 6;
+  const by = Math.min(Math.max(sliceY - bhBadge / 2, padT + 4), padT + plotH - bhBadge - 4);
+  ctx.fillStyle = 'rgba(12,12,18,0.85)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bwBadge, bhBadge, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, bx + bwBadge / 2, by + 12.5);
+  ctx.restore();
+}
 
 function drawFrFT(w, h) {
+  if (state.frft2D) {
+    drawFrFT2D(w, h);
+    return;
+  }
   ctx.clearRect(0, 0, w, h);
   const padL = 32, padR = 16, padT = 26, padB = 30;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
-  const uMin = 0.8;
-  const uMax = 17.6;
-  const S = 3.0;
-  const sigma = 0.065;
-  const sig2 = sigma * sigma;
+  const uMin = FRFT_U_MIN;
+  const uMax = FRFT_U_MAX;
+  const S = FRFT_S;
   const alpha = (state.frftAngle * Math.PI) / 180;
   const c = Math.cos(alpha);
   const s = Math.sin(alpha);
@@ -1152,77 +1384,11 @@ function drawFrFT(w, h) {
     ctx.restore();
   }
 
-  // Active prime powers <= frftPMax with Hann taper
-  const P = state.frftPMax;
-  const logP = Math.log(Math.max(P, 2.01));
-  const active = [];
-  for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
-    const pp = ALL_PRIME_POWERS[i];
-    if (pp[0] > P) break;
-    const wgt = 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.02)));
-    active.push([pp[1] * wgt, S * pp[2]]);
-  }
-
-  // Exact singularity-free FrFT of Gaussian-broadened symmetric prime-power comb
-  const dr = sig2 * c;
-  const di = s;
-  const d2 = dr * dr + di * di;
-  const inv2Dr = dr / (2 * d2);
-  const inv2Di = -di / (2 * d2);
-
-  // pref = sigma * sqrt((c + i s) / (sig2 * c + i s))
-  const qr = (c * dr + s * di) / d2;
-  const qi = (s * dr - c * di) / d2;
-  const qMag = Math.hypot(qr, qi);
-  const qAng = Math.atan2(qi, qr);
-  const prefR = sigma * Math.sqrt(qMag) * Math.cos(qAng * 0.5);
-  const prefI = sigma * Math.sqrt(qMag) * Math.sin(qAng * 0.5);
-
+  const active = getFrFTActivePrimes(state.frftPMax);
   const steps = 520;
   const mags = new Float64Array(steps + 1);
   const res = new Float64Array(steps + 1);
-  let maxMag = 1e-6;
-
-  for (let i = 0; i <= steps; i++) {
-    const u = uMin + ((uMax - uMin) * i) / steps;
-    const u2 = u * u;
-    const numI = -s * sig2 * u2;
-    let sumR = 0, sumI = 0;
-
-    for (let j = 0; j < active.length; j++) {
-      const cn = active[j][0];
-      const x0 = active[j][1];
-      const baseR = -c * (x0 * x0 + u2);
-      const twoUX = 2 * u * x0;
-
-      // +x0 spike
-      const nr1 = baseR + twoUX;
-      const er1 = nr1 * inv2Dr - numI * inv2Di;
-      if (er1 > -28) {
-        const ei1 = nr1 * inv2Di + numI * inv2Dr;
-        const m1 = cn * Math.exp(er1);
-        sumR += m1 * Math.cos(ei1);
-        sumI += m1 * Math.sin(ei1);
-      }
-
-      // -x0 spike
-      const nr2 = baseR - twoUX;
-      const er2 = nr2 * inv2Dr - numI * inv2Di;
-      if (er2 > -28) {
-        const ei2 = nr2 * inv2Di + numI * inv2Dr;
-        const m2 = cn * Math.exp(er2);
-        sumR += m2 * Math.cos(ei2);
-        sumI += m2 * Math.sin(ei2);
-      }
-    }
-
-    const outR = prefR * sumR - prefI * sumI;
-    const outI = prefR * sumI + prefI * sumR;
-    const mag = Math.hypot(outR, outI);
-    mags[i] = mag;
-    res[i] = outR;
-    if (mag > maxMag) maxMag = mag;
-  }
+  const maxMag = evalFrFTRow(alpha, active, steps, mags, res);
 
   const baseY = padT + plotH * 0.84;
   ctx.strokeStyle = 'rgba(255,255,255,0.25)';
