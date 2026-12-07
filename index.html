@@ -193,6 +193,14 @@
       <button class="btn primary" id="frftPlayBtn">▶ Animate</button>
       <button class="btn" id="frft2dBtn">2D Map</button>
       <button class="btn" id="frftPhaseBtn">Phase</button>
+      <div class="chips" id="frftRangeChips">
+        <button class="btn" data-zcount="10">10z</button>
+        <button class="btn active-outline" data-zcount="25">25z</button>
+        <button class="btn" data-zcount="50">50z</button>
+        <button class="btn" data-zcount="100">100z</button>
+      </div>
+    </div>
+    <div class="row">
       <div class="chips" id="frftAngleChips">
         <button class="btn active-outline" data-angle="0">0° Primes</button>
         <button class="btn" data-angle="30">30°</button>
@@ -364,6 +372,7 @@ const state = {
   frftAngle: 0,
   frftPSliderPos: 878, // log scale 0..1000 -> P in 2..600
   frftPMax: 300,
+  frftZeros: 25,
   frft2D: false,
   frftPhase: false,
   frft2DImage: null,
@@ -471,6 +480,9 @@ function syncSliders() {
   frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
   frft2dBtn.classList.toggle('active-outline', state.frft2D);
   frftPhaseBtn.classList.toggle('active-outline', state.frftPhase);
+  document.querySelectorAll('#frftRangeChips button').forEach(b => {
+    b.classList.toggle('active-outline', parseInt(b.dataset.zcount, 10) === state.frftZeros);
+  });
   document.querySelectorAll('#frftAngleChips button').forEach(b => {
     const a = parseFloat(b.dataset.angle);
     b.classList.toggle('active-outline', Math.abs(state.frftAngle - a) < 0.6);
@@ -599,6 +611,13 @@ document.getElementById('frftAngleChips').addEventListener('click', (e) => {
   syncSliders();
   render();
 });
+document.getElementById('frftRangeChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-zcount]');
+  if (!btn) return;
+  state.frftZeros = parseInt(btn.dataset.zcount, 10);
+  syncSliders();
+  render();
+});
 document.getElementById('primeStyleChips').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-pstyle]');
   if (!btn) return;
@@ -703,7 +722,7 @@ function fmtSigned(v, d) {
 function updateReadout() {
   if (state.mode === 'frft') {
     const a = state.frftAngle;
-    const domainName = a < 2 ? 'Primes domain' : a > 88 ? 'Zeta zeros domain' : 'Phase-space rotation';
+    const domainName = a < 2 ? 'Primes domain' : a > 88 ? `First ${state.frftZeros} zeros` : 'Phase-space rotation';
     readout.textContent = `FrFT θ = ${a.toFixed(1)}°  |  ${domainName}  (P ≤ ${state.frftPMax})`;
     return;
   }
@@ -1144,25 +1163,27 @@ function drawPrimes(w, h) {
 }
 
 const FRFT_LABEL_PRIMES = [2, 3, 5, 7, 11, 13, 19, 29, 43, 67, 101, 151, 227, 347, 521];
-const FRFT_U_MIN = 0.8;
-const FRFT_U_MAX = 17.6;
-const FRFT_S = 3.0;
-const FRFT_SIGMA = 0.065;
+const FRFT_RANGES = {
+  10:  { uMin: 0.8, uMax: 17.5,  S: 3.0, sigma: 0.065, labelStep: 1,  steps1D: 520, maxBw: 320 },
+  25:  { uMin: 0.8, uMax: 22.75, S: 4.0, sigma: 0.048, labelStep: 5,  steps1D: 640, maxBw: 360 },
+  50:  { uMin: 0.8, uMax: 27.9,  S: 5.2, sigma: 0.039, labelStep: 10, steps1D: 760, maxBw: 400 },
+  100: { uMin: 0.8, uMax: 35.3,  S: 6.8, sigma: 0.031, labelStep: 20, steps1D: 900, maxBw: 440 }
+};
 
-function getFrFTActivePrimes(P) {
+function getFrFTActivePrimes(P, S) {
   const logP = Math.log(Math.max(P, 2.01));
   const active = [];
   for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
     const pp = ALL_PRIME_POWERS[i];
     if (pp[0] > P) break;
     const wgt = P <= 5 ? 1.0 : 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.08)));
-    active.push([pp[1] * wgt, FRFT_S * pp[2]]);
+    active.push([pp[1] * wgt, S * pp[2]]);
   }
   return active;
 }
 
-function evalFrFTRow(alpha, active, steps, magsOut, resOut, phasesOut) {
-  const sigma = FRFT_SIGMA;
+function evalFrFTRow(alpha, active, cfg, steps, magsOut, resOut, phasesOut) {
+  const sigma = cfg.sigma;
   const sig2 = sigma * sigma;
   const c = Math.cos(alpha);
   const s = Math.sin(alpha);
@@ -1181,8 +1202,9 @@ function evalFrFTRow(alpha, active, steps, magsOut, resOut, phasesOut) {
 
   let maxMag = 1e-6;
   const nActive = active.length;
+  const uMin = cfg.uMin, uSpan = cfg.uMax - cfg.uMin;
   for (let i = 0; i <= steps; i++) {
-    const u = FRFT_U_MIN + ((FRFT_U_MAX - FRFT_U_MIN) * i) / steps;
+    const u = uMin + (uSpan * i) / steps;
     const u2 = u * u;
     const numI = -s * sig2 * u2;
     let sumR = 0, sumI = 0;
@@ -1223,13 +1245,13 @@ function evalFrFTRow(alpha, active, steps, magsOut, resOut, phasesOut) {
   return maxMag;
 }
 
-function buildFrFT2DBuffer(bw, bh, P, usePhase) {
+function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase) {
   const off = document.createElement('canvas');
   off.width = bw; off.height = bh;
   const octx = off.getContext('2d');
   const img = octx.createImageData(bw, bh);
   const data = img.data;
-  const active = getFrFTActivePrimes(P);
+  const active = getFrFTActivePrimes(P, cfg.S);
   const rowMags = new Float64Array(bw);
   const rowPhases = usePhase ? new Float64Array(bw) : null;
   const twoPi = 2 * Math.PI;
@@ -1238,7 +1260,7 @@ function buildFrFT2DBuffer(bw, bh, P, usePhase) {
     // Top row r=0 is 90 deg (Zeta Zeros), bottom row r=bh-1 is 0 deg (Primes)
     const frac = 1 - r / (bh - 1);
     const alpha = frac * (Math.PI / 2);
-    const rowMax = evalFrFTRow(alpha, active, bw - 1, rowMags, null, rowPhases);
+    const rowMax = evalFrFTRow(alpha, active, cfg, bw - 1, rowMags, null, rowPhases);
     const norm = Math.max(rowMax, 0.15);
 
     // Angle-based hue: cyan (190) at 0 deg -> violet (275) at 45 deg -> gold (46) at 90 deg
@@ -1271,14 +1293,15 @@ function buildFrFT2DBuffer(bw, bh, P, usePhase) {
 }
 
 function drawFrFT2D(w, h) {
+  const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
   const padL = 34, padR = 14, padT = 24, padB = 36;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
-  const bw = Math.min(320, Math.max(180, Math.round(plotW * 0.5)));
+  const bw = Math.min(cfg.maxBw, Math.max(200, Math.round(plotW * 0.55)));
   const bh = Math.min(180, Math.max(110, Math.round(plotH * 0.45)));
-  const key = `${bw}x${bh}:${state.frftPMax}:${state.frftPhase ? 'P' : 'A'}`;
+  const key = `${bw}x${bh}:${state.frftPMax}:${state.frftZeros}:${state.frftPhase ? 'P' : 'A'}`;
   if (state.frft2DKey !== key) {
-    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax, state.frftPhase);
+    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax, cfg, state.frftPhase);
     state.frft2DKey = key;
   }
 
@@ -1291,28 +1314,30 @@ function drawFrFT2D(w, h) {
   ctx.lineWidth = 1;
   ctx.strokeRect(padL, padT, plotW, plotH);
 
-  const toX = (u) => padL + ((u - FRFT_U_MIN) / (FRFT_U_MAX - FRFT_U_MIN)) * plotW;
+  const toX = (u) => padL + ((u - cfg.uMin) / (cfg.uMax - cfg.uMin)) * plotW;
 
-  // Top labels: Zeta Zeros (gold, at 90 deg)
+  // Top ticks & labels: Zeta Zeros (gold, at 90 deg)
   ctx.save();
   ctx.font = '10px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(250,204,21,0.92)';
-  for (let idx = 0; idx < 11; idx++) {
-    const u = ZEROS_100[idx] / FRFT_S;
-    if (u < FRFT_U_MIN || u > FRFT_U_MAX) continue;
+  for (let idx = 0; idx < ZEROS_100.length; idx++) {
+    const u = ZEROS_100[idx] / cfg.S;
+    if (u < cfg.uMin || u > cfg.uMax) continue;
     const x = toX(u);
-    ctx.fillText(`ρ${idx + 1}`, x, padT - 7);
-    ctx.strokeStyle = 'rgba(250,204,21,0.45)';
-    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + 5); ctx.stroke();
+    const num = idx + 1;
+    const labeled = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
+    ctx.strokeStyle = labeled ? 'rgba(250,204,21,0.75)' : 'rgba(250,204,21,0.32)';
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + (labeled ? 6 : 4)); ctx.stroke();
+    if (labeled) ctx.fillText(`ρ${num}`, x, padT - 7);
   }
 
   // Bottom labels: Primes (cyan, at 0 deg)
   ctx.fillStyle = 'rgba(56,217,245,0.92)';
   for (const p of FRFT_LABEL_PRIMES) {
     if (p > state.frftPMax) break;
-    const u = FRFT_S * Math.log(p);
-    if (u < FRFT_U_MIN || u > FRFT_U_MAX) continue;
+    const u = cfg.S * Math.log(p);
+    if (u < cfg.uMin || u > cfg.uMax) continue;
     const x = toX(u);
     ctx.fillText(String(p), x, padT + plotH + 14);
     ctx.strokeStyle = 'rgba(56,217,245,0.45)';
@@ -1360,13 +1385,14 @@ function drawFrFT(w, h) {
     drawFrFT2D(w, h);
     return;
   }
+  const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
   ctx.clearRect(0, 0, w, h);
   const padL = 32, padR = 16, padT = 26, padB = 30;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
-  const uMin = FRFT_U_MIN;
-  const uMax = FRFT_U_MAX;
-  const S = FRFT_S;
+  const uMin = cfg.uMin;
+  const uMax = cfg.uMax;
+  const S = cfg.S;
   const alpha = (state.frftAngle * Math.PI) / 180;
   const c = Math.cos(alpha);
   const s = Math.sin(alpha);
@@ -1400,28 +1426,30 @@ function drawFrFT(w, h) {
   if (zeroAlpha > 0.03) {
     ctx.save();
     ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = `rgba(250,204,21,${(0.36 * zeroAlpha).toFixed(3)})`;
     ctx.fillStyle = `rgba(250,204,21,${(0.9 * zeroAlpha).toFixed(3)})`;
     ctx.font = '10px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'center';
-    for (let idx = 0; idx < 11; idx++) {
+    for (let idx = 0; idx < ZEROS_100.length; idx++) {
       const u = ZEROS_100[idx] / S;
       if (u < uMin || u > uMax) continue;
       const x = toX(u);
+      const num = idx + 1;
+      const labeled = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
+      ctx.strokeStyle = `rgba(250,204,21,${((labeled ? 0.36 : 0.16) * zeroAlpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
       ctx.stroke();
-      ctx.fillText(`ρ${idx + 1}`, x, padT - 7);
+      if (labeled) ctx.fillText(`ρ${num}`, x, padT - 7);
     }
     ctx.restore();
   }
 
-  const active = getFrFTActivePrimes(state.frftPMax);
-  const steps = 520;
+  const active = getFrFTActivePrimes(state.frftPMax, S);
+  const steps = cfg.steps1D;
   const mags = new Float64Array(steps + 1);
   const res = new Float64Array(steps + 1);
   const phases = state.frftPhase ? new Float64Array(steps + 1) : null;
-  const maxMag = evalFrFTRow(alpha, active, steps, mags, res, phases);
+  const maxMag = evalFrFTRow(alpha, active, cfg, steps, mags, res, phases);
 
   const baseY = padT + plotH * 0.84;
   ctx.strokeStyle = 'rgba(255,255,255,0.25)';
