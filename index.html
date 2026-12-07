@@ -207,7 +207,7 @@
     </div>
     <div class="slider-row">
       <span class="slider-label" id="frftPMaxLabel">P ≤ 300</span>
-      <input type="range" class="purple" id="frftPMaxSlider" min="30" max="600" step="10" value="300">
+      <input type="range" class="purple" id="frftPMaxSlider" min="0" max="1000" step="1" value="878">
     </div>
   </div>
 </div>
@@ -362,6 +362,7 @@ const state = {
   pMax: 100,
   zeroTMax: 52,
   frftAngle: 0,
+  frftPSliderPos: 878, // log scale 0..1000 -> P in 2..600
   frftPMax: 300,
   frft2D: false,
   frftPhase: false,
@@ -371,6 +372,10 @@ const state = {
 
 function posToPMax(pos) {
   const minL = Math.log(2), maxL = Math.log(1500);
+  return Math.max(2, Math.round(Math.exp(minL + (pos / 1000) * (maxL - minL))));
+}
+function posToFrftPMax(pos) {
+  const minL = Math.log(2), maxL = Math.log(600);
   return Math.max(2, Math.round(Math.exp(minL + (pos / 1000) * (maxL - minL))));
 }
 
@@ -460,7 +465,8 @@ function syncSliders() {
   pMaxLabel.textContent = `P ≤ ${state.pMax}`;
   zeroTMaxLabel.textContent = `t ≤ ${state.zeroTMax}`;
   frftAngleSlider.value = state.frftAngle;
-  frftPMaxSlider.value = state.frftPMax;
+  state.frftPMax = posToFrftPMax(state.frftPSliderPos);
+  frftPMaxSlider.value = Math.round(state.frftPSliderPos);
   frftAngleLabel.textContent = `θ = ${state.frftAngle.toFixed(1)}°`;
   frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
   frft2dBtn.classList.toggle('active-outline', state.frft2D);
@@ -580,7 +586,7 @@ frftAngleSlider.addEventListener('input', () => {
   render();
 });
 frftPMaxSlider.addEventListener('input', () => {
-  state.frftPMax = parseInt(frftPMaxSlider.value, 10);
+  state.frftPSliderPos = parseFloat(frftPMaxSlider.value);
   syncSliders();
   render();
 });
@@ -1149,7 +1155,7 @@ function getFrFTActivePrimes(P) {
   for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
     const pp = ALL_PRIME_POWERS[i];
     if (pp[0] > P) break;
-    const wgt = 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.02)));
+    const wgt = P <= 5 ? 1.0 : 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.08)));
     active.push([pp[1] * wgt, FRFT_S * pp[2]]);
   }
   return active;
