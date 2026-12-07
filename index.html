@@ -1476,17 +1476,52 @@ function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase, bounds) {
   const active = getFrFTActivePrimes(P, cfg.S);
   const rowMags = new Float64Array(bw);
   const rowPhases = usePhase ? new Float64Array(bw) : null;
+  const allMags = new Float32Array(bh * bw);
+  const allPhases = usePhase ? new Float32Array(bh * bw) : null;
+  const rawNorm = new Float64Array(bh);
+  const sorted = new Float64Array(bw);
   const twoPi = 2 * Math.PI;
   const uMin = bounds.uMin, uMax = bounds.uMax;
   const degMin = bounds.degMin, degMax = bounds.degMax;
+  const p96Idx = Math.min(bw - 1, Math.floor(bw * 0.96));
 
+  // Pass 1: evaluate all rows and compute a pole-resistant per-row scale
   for (let r = 0; r < bh; r++) {
-    // Top row r=0 is degMax, bottom row r=bh-1 is degMin
+    const deg = degMax - (r / (bh - 1)) * (degMax - degMin);
+    const alpha = (deg / 90) * (Math.PI / 2);
+    const rowMax = evalFrFTRow(alpha, active, cfg, bw - 1, rowMags, null, rowPhases, uMin, uMax);
+    const offIdx = r * bw;
+    for (let c = 0; c < bw; c++) {
+      allMags[offIdx + c] = rowMags[c];
+      sorted[c] = rowMags[c];
+      if (usePhase) allPhases[offIdx + c] = rowPhases[c];
+    }
+    sorted.sort();
+    const p96 = sorted[p96Idx];
+    rawNorm[r] = Math.max(Math.min(rowMax, p96 * 1.45), rowMax * 0.32, 0.15);
+  }
+
+  // Pass 2: smooth per-row scale vertically so edge plumes never create horizontal bands
+  const smoothNorm = new Float64Array(bh);
+  const rad = Math.max(10, Math.round(bh * 0.14));
+  const inv2Sig2 = 1 / (2 * (rad * 0.45) * (rad * 0.45));
+  for (let r = 0; r < bh; r++) {
+    let sum = 0, wSum = 0;
+    for (let k = -rad; k <= rad; k++) {
+      const rr = Math.min(bh - 1, Math.max(0, r + k));
+      const w = Math.exp(-k * k * inv2Sig2);
+      sum += rawNorm[rr] * w;
+      wSum += w;
+    }
+    smoothNorm[r] = sum / wSum;
+  }
+
+  // Pass 3: render pixels
+  for (let r = 0; r < bh; r++) {
     const deg = degMax - (r / (bh - 1)) * (degMax - degMin);
     const frac = deg / 90;
-    const alpha = frac * (Math.PI / 2);
-    const rowMax = evalFrFTRow(alpha, active, cfg, bw - 1, rowMags, null, rowPhases, uMin, uMax);
-    const norm = Math.max(rowMax, 0.15);
+    const norm = smoothNorm[r];
+    const offIdx = r * bw;
 
     // Angle-based hue: cyan (190) at 0 deg -> violet (275) at 45 deg -> gold (46) at 90 deg
     const hueDeg = frac < 0.5
@@ -1495,13 +1530,12 @@ function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase, bounds) {
     const angleHue = (((hueDeg % 360) + 360) % 360) / 360;
 
     for (let c = 0; c < bw; c++) {
-      // Gamma-boosted contrast so interference filaments and peaks both shine
-      const t = Math.min(Math.max(rowMags[c] / norm, 0), 1);
+      const t = Math.min(Math.max(allMags[offIdx + c] / norm, 0), 1);
       const v = Math.pow(t, 0.72);
       let hue = angleHue;
       let sat;
       if (usePhase) {
-        hue = rowPhases[c] / twoPi;
+        hue = allPhases[offIdx + c] / twoPi;
         if (hue < 0) hue += 1;
         sat = t > 0.86 ? Math.max(0.28, 0.95 - (t - 0.86) * 4.8) : 0.95;
       } else {
@@ -1509,7 +1543,7 @@ function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase, bounds) {
       }
       const val = 0.04 + 0.96 * v;
       const [R, G, B] = hsvToRgb(hue, sat, val);
-      const idx = (r * bw + c) * 4;
+      const idx = (offIdx + c) * 4;
       data[idx] = R; data[idx + 1] = G; data[idx + 2] = B; data[idx + 3] = 255;
     }
   }
