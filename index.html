@@ -42,7 +42,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .segmented {
-    display: grid; grid-template-columns: repeat(3, 1fr);
+    display: grid; grid-template-columns: repeat(4, 1fr);
     background: var(--panel2); border-radius: 10px; padding: 3px;
     border: 1px solid var(--border);
   }
@@ -113,6 +113,7 @@
       <button data-mode="curve" class="active">Spiral</button>
       <button data-mode="domain">Domain</button>
       <button data-mode="magnitude">|ζ(s)|</button>
+      <button data-mode="primes">Primes</button>
     </div>
   </div>
 
@@ -147,14 +148,51 @@
       </div>
     </div>
   </div>
+
+  <div class="controls hidden" id="primesControls">
+    <div class="row">
+      <button class="btn primary" id="primePlayBtn">▶ Animate</button>
+      <div class="chips" id="primeStyleChips">
+        <button class="btn active-outline" data-pstyle="psi">Staircase ψ(x)</button>
+        <button class="btn" data-pstyle="spikes">Prime Spikes</button>
+      </div>
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="kLabel">K = 15</span>
+      <input type="range" id="kSlider" min="0" max="100" step="1" value="15">
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="xMaxLabel">x ≤ 32</span>
+      <input type="range" class="purple" id="xMaxSlider" min="15" max="60" step="1" value="32">
+    </div>
+  </div>
 </div>
 
 <script>
 // === Pure-JS Euler-Maclaurin Riemann Zeta Engine ===
-const KNOWN_ZEROS = [
+const ZEROS_100 = [
   14.13472514, 21.02203964, 25.01085758, 30.42487613, 32.93506159,
-  37.58617816, 40.91871901, 43.32707328, 48.00515088, 49.77383248
+  37.58617816, 40.91871901, 43.32707328, 48.00515088, 49.77383248,
+  52.97032148, 56.44624770, 59.34704400, 60.83177852, 65.11254405,
+  67.07981053, 69.54640171, 72.06715767, 75.70469070, 77.14484007,
+  79.33737502, 82.91038085, 84.73549298, 87.42527461, 88.80911121,
+  92.49189927, 94.65134404, 95.87063423, 98.83119422, 101.31785101,
+  103.72553804, 105.44662305, 107.16861118, 111.02953554, 111.87465918,
+  114.32022092, 116.22668032, 118.79078287, 121.37012500, 122.94682929,
+  124.25681855, 127.51668388, 129.57870420, 131.08768853, 133.49773720,
+  134.75650975, 138.11604205, 139.73620895, 141.12370740, 143.11184581,
+  146.00098249, 147.42276534, 150.05352042, 150.92525761, 153.02469381,
+  156.11290929, 157.59759182, 158.84998817, 161.18896414, 163.03070969,
+  165.53706919, 167.18443998, 169.09451542, 169.91197648, 173.41153652,
+  174.75419152, 176.44143430, 178.37740778, 179.91648402, 182.20707848,
+  184.87446785, 185.59878368, 187.22892258, 189.41615866, 192.02665636,
+  193.07972660, 195.26539668, 196.87648184, 198.01530968, 201.26475194,
+  202.49359451, 204.18967180, 205.39469720, 207.90625889, 209.57650972,
+  211.69086259, 213.34791936, 214.54704478, 216.16953851, 219.06759635,
+  220.71491884, 221.43070556, 224.00700025, 224.98332467, 227.42144428,
+  229.33741331, 231.25018869, 231.98723525, 233.69340418, 236.52422966
 ];
+const KNOWN_ZEROS = ZEROS_100.slice(0, 10);
 
 const EM_N = 18;
 const EM_LOG_N = Math.log(EM_N);
@@ -271,7 +309,11 @@ const state = {
   domain: { reMin: -2, reMax: 3, imMin: -2, imMax: 35 },
   probe: [0.5, 14.13472514],
   domainImage: null,
-  domainKey: ''
+  domainKey: '',
+  primeStyle: 'psi',
+  zerosK: 15,
+  zerosKFloat: 15,
+  xMax: 32
 };
 
 const PRESETS = {
@@ -294,6 +336,12 @@ const playBtn = document.getElementById('playBtn');
 const halfBtn = document.getElementById('halfBtn');
 const lineControls = document.getElementById('lineControls');
 const domainControls = document.getElementById('domainControls');
+const primesControls = document.getElementById('primesControls');
+const primePlayBtn = document.getElementById('primePlayBtn');
+const kSlider = document.getElementById('kSlider');
+const xMaxSlider = document.getElementById('xMaxSlider');
+const kLabel = document.getElementById('kLabel');
+const xMaxLabel = document.getElementById('xMaxLabel');
 
 // Populate zero chips
 const zeroChips = document.getElementById('zeroChips');
@@ -313,7 +361,9 @@ KNOWN_ZEROS.forEach((zt, idx) => {
 });
 
 function updatePlayBtn() {
-  playBtn.textContent = state.playing ? '❚❚ Pause' : '▶ Animate';
+  const label = state.playing ? '❚❚ Pause' : '▶ Animate';
+  playBtn.textContent = label;
+  primePlayBtn.textContent = label;
 }
 function syncSliders() {
   sigmaSlider.value = state.sigma;
@@ -321,6 +371,10 @@ function syncSliders() {
   sigmaLabel.textContent = `σ = ${state.sigma.toFixed(2)}`;
   tLabel.textContent = `t = ${state.tMax.toFixed(2)}`;
   halfBtn.classList.toggle('active-outline', Math.abs(state.sigma - 0.5) < 0.005);
+  kSlider.value = state.zerosK;
+  xMaxSlider.value = state.xMax;
+  kLabel.textContent = `K = ${state.zerosK}`;
+  xMaxLabel.textContent = `x ≤ ${state.xMax}`;
 }
 
 // Mode switching
@@ -328,19 +382,55 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-mode]');
   if (!btn) return;
   state.mode = btn.dataset.mode;
+  state.playing = false;
+  updatePlayBtn();
   document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b === btn));
-  lineControls.classList.toggle('hidden', state.mode === 'domain');
+  lineControls.classList.toggle('hidden', state.mode === 'domain' || state.mode === 'primes');
   domainControls.classList.toggle('hidden', state.mode !== 'domain');
+  primesControls.classList.toggle('hidden', state.mode !== 'primes');
   if (state.mode === 'domain') {
-    state.playing = false;
-    updatePlayBtn();
     hint.textContent = 'Drag anywhere to probe s → ζ(s)';
   } else if (state.mode === 'curve') {
     hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
+  } else if (state.mode === 'primes') {
+    hint.textContent = state.primeStyle === 'psi'
+      ? 'White = true prime-power ψ(x)   Cyan = sum of K zeros'
+      : 'Cyan spikes = −Σ cos(γₖ ln x)   Gold = primes';
   } else {
     hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
   resize();
+});
+
+primePlayBtn.addEventListener('click', () => {
+  if (!state.playing && state.zerosK >= 100) {
+    state.zerosK = 0;
+    state.zerosKFloat = 0;
+    syncSliders();
+  }
+  state.playing = !state.playing;
+  updatePlayBtn();
+});
+kSlider.addEventListener('input', () => {
+  state.zerosK = parseInt(kSlider.value, 10);
+  state.zerosKFloat = state.zerosK;
+  syncSliders();
+  render();
+});
+xMaxSlider.addEventListener('input', () => {
+  state.xMax = parseInt(xMaxSlider.value, 10);
+  syncSliders();
+  render();
+});
+document.getElementById('primeStyleChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-pstyle]');
+  if (!btn) return;
+  state.primeStyle = btn.dataset.pstyle;
+  document.querySelectorAll('#primeStyleChips button').forEach(b => b.classList.toggle('active-outline', b === btn));
+  hint.textContent = state.primeStyle === 'psi'
+    ? 'White = true prime-power ψ(x)   Cyan = sum of K zeros'
+    : 'Cyan spikes = −Σ cos(γₖ ln x)   Gold = primes';
+  render();
 });
 
 playBtn.addEventListener('click', () => {
@@ -419,6 +509,12 @@ function fmtSigned(v, d) {
 }
 
 function updateReadout() {
+  if (state.mode === 'primes') {
+    const styleLabel = state.primeStyle === 'psi' ? 'Explicit ψ(x)' : 'Prime Resonance';
+    const maxGamma = state.zerosK > 0 ? `γ_${state.zerosK} = ${ZEROS_100[state.zerosK - 1].toFixed(2)}` : 'y = x (no zeros yet)';
+    readout.textContent = `${styleLabel}  |  K = ${state.zerosK} zeros (${maxGamma})`;
+    return;
+  }
   const s = state.mode === 'domain' ? state.probe : [state.sigma, state.tMax];
   const z = zeta(s[0], s[1]);
   const mag = cAbs(z);
@@ -626,6 +722,145 @@ function drawMagnitude(w, h) {
   ctx.stroke();
 }
 
+function getPrimesUpTo(n) {
+  const isPrime = new Uint8Array(n + 1).fill(1);
+  isPrime[0] = isPrime[1] = 0;
+  for (let p = 2; p * p <= n; p++) {
+    if (isPrime[p]) for (let m = p * p; m <= n; m += p) isPrime[m] = 0;
+  }
+  const res = [];
+  for (let i = 2; i <= n; i++) if (isPrime[i]) res.push(i);
+  return res;
+}
+
+function getPrimePowerJumps(n) {
+  // Returns array of [value, ln(p)] for all prime powers p^m <= n
+  const primes = getPrimesUpTo(n);
+  const jumps = [];
+  for (const p of primes) {
+    const lp = Math.log(p);
+    for (let v = p; v <= n; v *= p) jumps.push([v, lp, v === p]);
+  }
+  jumps.sort((a, b) => a[0] - b[0]);
+  return { primes, jumps };
+}
+
+function drawPrimes(w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const padL = 36, padR = 16, padT = 24, padB = 30;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const xMin = 1.2;
+  const xMax = state.xMax;
+  const K = state.zerosK;
+  const { primes, jumps } = getPrimePowerJumps(xMax);
+
+  const toX = (x) => padL + ((x - xMin) / (xMax - xMin)) * plotW;
+
+  // Vertical gold dashed lines at primes
+  ctx.save();
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = 'rgba(250,204,21,0.22)';
+  ctx.fillStyle = 'rgba(250,204,21,0.75)';
+  ctx.font = '10px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  const showAllLabels = xMax <= 38;
+  primes.forEach((p, idx) => {
+    const px = toX(p);
+    ctx.beginPath();
+    ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH);
+    ctx.stroke();
+    if (showAllLabels || idx % 2 === 0 || p <= 13) {
+      ctx.fillText(String(p), px, padT + plotH + 14);
+    }
+  });
+  ctx.restore();
+
+  if (state.primeStyle === 'psi') {
+    const yMax = xMax * 1.08;
+    const toY = (y) => padT + plotH - (Math.min(Math.max(y, 0), yMax) / yMax) * plotH;
+
+    // Baseline
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, toY(0)); ctx.lineTo(padL + plotW, toY(0));
+    ctx.stroke();
+
+    // True Chebyshev psi(x) staircase
+    ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    let acc = 0;
+    ctx.moveTo(toX(xMin), toY(0));
+    for (const [val, lp] of jumps) {
+      const px = toX(val);
+      ctx.lineTo(px, toY(acc));
+      acc += lp;
+      ctx.lineTo(px, toY(acc));
+    }
+    ctx.lineTo(toX(xMax), toY(acc));
+    ctx.stroke();
+
+    // Riemann Explicit Formula with K zeros
+    const log2Pi = Math.log(2 * Math.PI);
+    const steps = 600;
+    ctx.strokeStyle = '#38d9f5';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const x = xMin + ((xMax - xMin) * i) / steps;
+      const lx = Math.log(x);
+      const sx = Math.sqrt(x);
+      let osc = 0;
+      for (let k = 0; k < K; k++) {
+        const g = ZEROS_100[k];
+        const ang = g * lx;
+        osc += (0.5 * Math.cos(ang) + g * Math.sin(ang)) / (0.25 + g * g);
+      }
+      const psiK = x - 2 * sx * osc - log2Pi - 0.5 * Math.log(1 - 1 / (x * x));
+      const px = toX(x);
+      const py = toY(psiK);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else {
+    // Prime Spikes: - (1/sqrt(K)) * sum_{k=1..K} cos(gamma_k * ln(x))
+    const midY = padT + plotH * 0.62;
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, midY); ctx.lineTo(padL + plotW, midY);
+    ctx.stroke();
+
+    const steps = 700;
+    const vals = new Float64Array(steps + 1);
+    let maxAbs = 1e-6;
+    for (let i = 0; i <= steps; i++) {
+      const x = xMin + ((xMax - xMin) * i) / steps;
+      const lx = Math.log(x);
+      let s = 0;
+      for (let k = 0; k < K; k++) {
+        s -= Math.cos(ZEROS_100[k] * lx);
+      }
+      vals[i] = K > 0 ? s / Math.sqrt(K) : 0;
+      if (Math.abs(vals[i]) > maxAbs) maxAbs = Math.abs(vals[i]);
+    }
+    const scaleY = (plotH * 0.54) / Math.max(maxAbs, 1.5);
+
+    ctx.strokeStyle = '#38d9f5';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const x = xMin + ((xMax - xMin) * i) / steps;
+      const px = toX(x);
+      const py = midY - vals[i] * scaleY;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+}
+
 let cssW = 300, cssH = 300;
 function resize() {
   const rect = stage.getBoundingClientRect();
@@ -642,15 +877,31 @@ function render() {
   updateReadout();
   if (state.mode === 'curve') drawSpiral(cssW, cssH);
   else if (state.mode === 'domain') drawDomain(cssW, cssH);
+  else if (state.mode === 'primes') drawPrimes(cssW, cssH);
   else drawMagnitude(cssW, cssH);
 }
 
 function tick() {
-  if (state.playing && state.mode !== 'domain') {
-    state.tMax += 0.12;
-    if (state.tMax > 52) state.tMax = 0;
-    syncSliders();
-    render();
+  if (state.playing) {
+    if (state.mode === 'primes') {
+      state.zerosKFloat += 0.18;
+      if (state.zerosKFloat >= 100) {
+        state.zerosKFloat = 100;
+        state.playing = false;
+        updatePlayBtn();
+      }
+      const nextK = Math.floor(state.zerosKFloat);
+      if (nextK !== state.zerosK) {
+        state.zerosK = nextK;
+        syncSliders();
+        render();
+      }
+    } else if (state.mode !== 'domain') {
+      state.tMax += 0.12;
+      if (state.tMax > 52) state.tMax = 0;
+      syncSliders();
+      render();
+    }
   }
   requestAnimationFrame(tick);
 }
