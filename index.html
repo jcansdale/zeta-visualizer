@@ -1093,27 +1093,38 @@ function getAudioCtx() {
   return audioCtx;
 }
 
+function flashBtn(id, ms) {
+  const b = document.getElementById(id);
+  if (!b) return;
+  b.classList.add('primary');
+  setTimeout(() => b.classList.remove('primary'), ms);
+}
+
 function playZeroChord() {
   const ac = getAudioCtx();
   const now = ac.currentTime + 0.02;
   const count = Math.min(Math.max(state.zerosK, 8), 24);
   const master = ac.createGain();
   master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(0.28, now + 0.03);
-  master.gain.exponentialRampToValueAtTime(0.0005, now + 1.9);
+  master.gain.linearRampToValueAtTime(0.55, now + 0.025);
+  master.gain.exponentialRampToValueAtTime(0.0005, now + 1.8);
   master.connect(ac.destination);
+
+  let weightSum = 0;
+  for (let k = 0; k < count; k++) weightSum += 1 / Math.sqrt(k + 1);
 
   for (let k = 0; k < count; k++) {
     const osc = ac.createOscillator();
     const g = ac.createGain();
     osc.type = 'sine';
     osc.frequency.value = ZEROS_100[k] / (2 * Math.PI * AUDIO_ALPHA);
-    g.gain.value = 1 / (Math.sqrt(k + 1) * count * 0.35);
+    g.gain.value = (1 / Math.sqrt(k + 1)) / weightSum;
     osc.connect(g);
     g.connect(master);
     osc.start(now);
-    osc.stop(now + 2.0);
+    osc.stop(now + 1.85);
   }
+  flashBtn('playZeroChordBtn', 1800);
 }
 
 function getPrimeClickBuffer(ac) {
@@ -1121,7 +1132,7 @@ function getPrimeClickBuffer(ac) {
     return cachedPrimeClickBuf;
   }
   const sr = ac.sampleRate;
-  const maxN = 120000;
+  const maxN = 150000;
   const isP = new Uint8Array(maxN + 1).fill(1);
   isP[0] = isP[1] = 0;
   for (let p = 2; p * p <= maxN; p++) {
@@ -1129,27 +1140,41 @@ function getPrimeClickBuffer(ac) {
   }
   const dur = AUDIO_ALPHA * Math.log(maxN) + 0.015;
   const len = Math.ceil(dur * sr);
-  const buf = ac.createBuffer(1, len, sr);
-  const ch = buf.getChannelData(0);
+  const raw = new Float32Array(len);
 
   for (let p = 2; p <= maxN; p++) {
     if (!isP[p]) continue;
     const lp = Math.log(p);
     for (let v = p; v <= maxN; v *= p) {
       const idx = Math.round(AUDIO_ALPHA * Math.log(v) * sr);
-      if (idx < len) ch[idx] += lp / Math.sqrt(v);
+      if (idx < len) raw[idx] += lp / Math.sqrt(v);
     }
   }
   const du = 1 / (AUDIO_ALPHA * sr);
   const log2 = Math.log(2), logMax = Math.log(maxN);
-  let peak = 1e-6;
   for (let i = 0; i < len; i++) {
     const u = i * du;
-    if (u >= log2 && u <= logMax) ch[i] -= Math.exp(0.5 * u) * du;
+    if (u >= log2 && u <= logMax) raw[i] -= Math.exp(0.5 * u) * du;
+  }
+
+  // Band-limit (140 Hz - 2200 Hz) BEFORE normalizing so the audible zeta-zero chime is loud & clean
+  const dt = 1 / sr;
+  const lpA = dt / (1 / (2 * Math.PI * 2200) + dt);
+  const hpA = (1 / (2 * Math.PI * 140)) / (1 / (2 * Math.PI * 140) + dt);
+  const buf = ac.createBuffer(1, len, sr);
+  const ch = buf.getChannelData(0);
+  let yLp = 0, yHp = 0, prevLp = 0, peak = 1e-6;
+  for (let i = 0; i < len; i++) {
+    yLp += lpA * (raw[i] - yLp);
+    yHp = hpA * (yHp + yLp - prevLp);
+    prevLp = yLp;
+    // Gentle Hann fade at edges to prevent buffer-end clicks
+    const fade = i < 40 ? i / 40 : (i > len - 120 ? (len - i) / 120 : 1);
+    ch[i] = yHp * fade;
     const a = Math.abs(ch[i]);
     if (a > peak) peak = a;
   }
-  const norm = 0.85 / peak;
+  const norm = 0.92 / peak;
   for (let i = 0; i < len; i++) ch[i] *= norm;
   cachedPrimeClickBuf = buf;
   return buf;
@@ -1159,27 +1184,18 @@ function playPrimeClicks() {
   const ac = getAudioCtx();
   const buf = getPrimeClickBuffer(ac);
   const now = ac.currentTime + 0.02;
-
-  // Gentle low-pass to remove harsh impulse aliasing while keeping zeta zero pitches crisp
-  const lpf = ac.createBiquadFilter();
-  lpf.type = 'lowpass';
-  lpf.frequency.value = 2200;
-  const hpf = ac.createBiquadFilter();
-  hpf.type = 'highpass';
-  hpf.frequency.value = 140;
   const gain = ac.createGain();
-  gain.gain.value = 1.6;
-  lpf.connect(hpf);
-  hpf.connect(gain);
+  gain.gain.value = 0.9;
   gain.connect(ac.destination);
 
   // Strike the prime-click chime 3 times so the ear locks onto the emergent zeta-zero pitches
-  [0, 0.36, 0.72].forEach((offset) => {
+  [0, 0.34, 0.68].forEach((offset) => {
     const src = ac.createBufferSource();
     src.buffer = buf;
-    src.connect(lpf);
+    src.connect(gain);
     src.start(now + offset);
   });
+  flashBtn('playPrimeClicksBtn', 1000);
 }
 
 document.getElementById('playZeroChordBtn').addEventListener('click', playZeroChord);
