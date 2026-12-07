@@ -199,6 +199,7 @@
         <button class="btn" data-zcount="50">50z</button>
         <button class="btn" data-zcount="100">100z</button>
       </div>
+      <button class="btn hidden" id="frftResetZoomBtn">Reset Zoom</button>
     </div>
     <div class="row">
       <div class="chips" id="frftAngleChips">
@@ -375,6 +376,8 @@ const state = {
   frftZeros: 25,
   frft2D: false,
   frftPhase: false,
+  frftZoom: null,
+  frftInteracting: false,
   frft2DImage: null,
   frft2DKey: ''
 };
@@ -424,6 +427,7 @@ const frftControls = document.getElementById('frftControls');
 const frftPlayBtn = document.getElementById('frftPlayBtn');
 const frft2dBtn = document.getElementById('frft2dBtn');
 const frftPhaseBtn = document.getElementById('frftPhaseBtn');
+const frftResetZoomBtn = document.getElementById('frftResetZoomBtn');
 const frftAngleSlider = document.getElementById('frftAngleSlider');
 const frftPMaxSlider = document.getElementById('frftPMaxSlider');
 const frftAngleLabel = document.getElementById('frftAngleLabel');
@@ -480,6 +484,7 @@ function syncSliders() {
   frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
   frft2dBtn.classList.toggle('active-outline', state.frft2D);
   frftPhaseBtn.classList.toggle('active-outline', state.frftPhase);
+  frftResetZoomBtn.classList.toggle('hidden', !(state.frft2D && state.frftZoom));
   document.querySelectorAll('#frftRangeChips button').forEach(b => {
     b.classList.toggle('active-outline', parseInt(b.dataset.zcount, 10) === state.frftZeros);
   });
@@ -491,9 +496,15 @@ function syncSliders() {
 
 function updateFrftHint() {
   if (state.frft2D) {
-    hint.textContent = state.frftPhase
-      ? 'Hue = complex phase arg(F_θ)   Brightness = |F_θ|'
-      : 'Bottom = 0° Primes   Top = 90° Zeros';
+    if (state.frftZoom) {
+      const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
+      const zx = (cfg.uMax - cfg.uMin) / (state.frftZoom.uMax - state.frftZoom.uMin);
+      hint.textContent = `Zoom ${zx.toFixed(1)}×   Drag to pan   Scroll/pinch to zoom   Double-click to reset`;
+    } else {
+      hint.textContent = state.frftPhase
+        ? 'Hue = complex phase arg(F_θ)   Brightness = |F_θ|   Scroll/pinch to zoom'
+        : 'Bottom = 0° Primes   Top = 90° Zeros   Scroll/pinch to zoom';
+    }
   } else {
     hint.textContent = state.frftPhase
       ? 'Curve hue = complex phase arg(F_θ)   Purple = Re'
@@ -654,6 +665,14 @@ document.getElementById('frftRangeChips').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-zcount]');
   if (!btn) return;
   state.frftZeros = parseInt(btn.dataset.zcount, 10);
+  state.frftZoom = null;
+  updateFrftHint();
+  syncSliders();
+  render();
+});
+frftResetZoomBtn.addEventListener('click', () => {
+  state.frftZoom = null;
+  updateFrftHint();
   syncSliders();
   render();
 });
@@ -701,40 +720,195 @@ document.getElementById('presetChips').addEventListener('click', (e) => {
   render();
 });
 
-// Touch / pointer probe for Domain mode & vertical scrub for 2D FrFT
+// Touch / pointer probe for Domain mode & zoom/pan for 2D FrFT
 let dragging = false;
+const frftPointers = new Map();
+let frftPanStart = null;
+let frftPinchStart = null;
+let frftZoomRefineTimer = null;
+let frftLastTapTime = 0;
+
+function getFrft2DBounds(cfg) {
+  return state.frftZoom || { uMin: cfg.uMin, uMax: cfg.uMax, degMin: 0, degMax: 90 };
+}
+function clampFrftZoom(z, cfg) {
+  const fullU = cfg.uMax - cfg.uMin;
+  let uSpan = Math.min(fullU, Math.max(fullU / 40, z.uMax - z.uMin));
+  let degSpan = Math.min(90, Math.max(90 / 40, z.degMax - z.degMin));
+  let uMin = Math.min(Math.max(z.uMin, cfg.uMin), cfg.uMax - uSpan);
+  let degMin = Math.min(Math.max(z.degMin, 0), 90 - degSpan);
+  if (uSpan >= fullU * 0.992 && degSpan >= 89.2) return null;
+  return { uMin, uMax: uMin + uSpan, degMin, degMax: degMin + degSpan };
+}
+function scheduleFrftRefine() {
+  state.frftInteracting = true;
+  clearTimeout(frftZoomRefineTimer);
+  frftZoomRefineTimer = setTimeout(() => {
+    state.frftInteracting = false;
+    render();
+  }, 130);
+}
+function zoomFrftAt(clientX, clientY, scaleFactor) {
+  const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
+  const rect = canvas.getBoundingClientRect();
+  const padL = 34, padR = 14, padT = 24, padB = 36;
+  const plotW = Math.max(1, rect.width - padL - padR);
+  const plotH = Math.max(1, rect.height - padT - padB);
+  const fx = Math.min(Math.max((clientX - rect.left - padL) / plotW, 0), 1);
+  const fy = Math.min(Math.max((clientY - rect.top - padT) / plotH, 0), 1);
+  const cur = getFrft2DBounds(cfg);
+  const uCenter = cur.uMin + fx * (cur.uMax - cur.uMin);
+  const degCenter = cur.degMax - fy * (cur.degMax - cur.degMin);
+  const newUSpan = (cur.uMax - cur.uMin) * scaleFactor;
+  const newDegSpan = (cur.degMax - cur.degMin) * scaleFactor;
+  state.frftZoom = clampFrftZoom({
+    uMin: uCenter - fx * newUSpan,
+    uMax: uCenter + (1 - fx) * newUSpan,
+    degMin: degCenter - (1 - fy) * newDegSpan,
+    degMax: degCenter + fy * newDegSpan,
+  }, cfg);
+  updateFrftHint();
+  syncSliders();
+  scheduleFrftRefine();
+  render();
+}
+
 function updateProbe(clientX, clientY) {
   const rect = canvas.getBoundingClientRect();
   const fx = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
   const fy = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-  if (state.mode === 'frft' && state.frft2D) {
-    const padT = 24, padB = 36;
-    const plotH = Math.max(1, rect.height - padT - padB);
-    const localY = clientY - rect.top - padT;
-    const frac = 1 - Math.min(Math.max(localY / plotH, 0), 1);
-    state.frftAngle = Math.round(frac * 90 * 5) / 5;
-    syncSliders();
-    render();
-    return;
-  }
   const { reMin, reMax, imMin, imMax } = state.domain;
   state.probe = [reMin + fx * (reMax - reMin), imMax - fy * (imMax - imMin)];
   render();
 }
+canvas.addEventListener('wheel', (e) => {
+  if (state.mode !== 'frft' || !state.frft2D) return;
+  e.preventDefault();
+  const delta = Math.max(-180, Math.min(180, e.deltaY));
+  const factor = Math.exp(delta * 0.0025);
+  zoomFrftAt(e.clientX, e.clientY, factor);
+}, { passive: false });
+canvas.addEventListener('dblclick', (e) => {
+  if (state.mode !== 'frft' || !state.frft2D) return;
+  if (state.frftZoom) {
+    state.frftZoom = null;
+    state.frftInteracting = false;
+    updateFrftHint();
+    syncSliders();
+    render();
+  } else {
+    zoomFrftAt(e.clientX, e.clientY, 0.4);
+  }
+});
 canvas.addEventListener('pointerdown', (e) => {
-  if (state.mode !== 'domain' && !(state.mode === 'frft' && state.frft2D)) return;
-  dragging = true;
-  if (state.mode === 'frft') { state.playing = false; updatePlayBtn(); }
-  canvas.setPointerCapture(e.pointerId);
-  updateProbe(e.clientX, e.clientY);
+  if (state.mode === 'domain') {
+    dragging = true;
+    canvas.setPointerCapture(e.pointerId);
+    updateProbe(e.clientX, e.clientY);
+    return;
+  }
+  if (state.mode === 'frft' && state.frft2D) {
+    canvas.setPointerCapture(e.pointerId);
+    frftPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
+    if (frftPointers.size === 1) {
+      // Detect double-tap on touch
+      if (e.pointerType === 'touch') {
+        const now = performance.now();
+        if (now - frftLastTapTime < 300) {
+          frftLastTapTime = 0;
+          if (state.frftZoom) {
+            state.frftZoom = null;
+            state.frftInteracting = false;
+            updateFrftHint();
+            syncSliders();
+            render();
+          } else {
+            zoomFrftAt(e.clientX, e.clientY, 0.4);
+          }
+          return;
+        }
+        frftLastTapTime = now;
+      }
+      frftPanStart = { x: e.clientX, y: e.clientY, bounds: { ...getFrft2DBounds(cfg) } };
+      frftPinchStart = null;
+    } else if (frftPointers.size === 2) {
+      const pts = Array.from(frftPointers.values());
+      frftPinchStart = {
+        dist: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+        midX: (pts[0].x + pts[1].x) * 0.5,
+        midY: (pts[0].y + pts[1].y) * 0.5,
+        bounds: { ...getFrft2DBounds(cfg) }
+      };
+      frftPanStart = null;
+    }
+  }
 });
 canvas.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  if (state.mode !== 'domain' && !(state.mode === 'frft' && state.frft2D)) return;
-  updateProbe(e.clientX, e.clientY);
+  if (state.mode === 'domain') {
+    if (!dragging) return;
+    updateProbe(e.clientX, e.clientY);
+    return;
+  }
+  if (state.mode === 'frft' && state.frft2D && frftPointers.has(e.pointerId)) {
+    frftPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
+    const rect = canvas.getBoundingClientRect();
+    const padL = 34, padR = 14, padT = 24, padB = 36;
+    const plotW = Math.max(1, rect.width - padL - padR);
+    const plotH = Math.max(1, rect.height - padT - padB);
+    if (frftPointers.size === 2 && frftPinchStart) {
+      const pts = Array.from(frftPointers.values());
+      const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const midX = (pts[0].x + pts[1].x) * 0.5;
+      const midY = (pts[0].y + pts[1].y) * 0.5;
+      const scale = frftPinchStart.dist / dist;
+      const b = frftPinchStart.bounds;
+      const fx = Math.min(Math.max((frftPinchStart.midX - rect.left - padL) / plotW, 0), 1);
+      const fy = Math.min(Math.max((frftPinchStart.midY - rect.top - padT) / plotH, 0), 1);
+      const newUSpan = (b.uMax - b.uMin) * scale;
+      const newDegSpan = (b.degMax - b.degMin) * scale;
+      const uCenter = b.uMin + fx * (b.uMax - b.uMin);
+      const degCenter = b.degMax - fy * (b.degMax - b.degMin);
+      const panU = -((midX - frftPinchStart.midX) / plotW) * newUSpan;
+      const panDeg = ((midY - frftPinchStart.midY) / plotH) * newDegSpan;
+      state.frftZoom = clampFrftZoom({
+        uMin: uCenter - fx * newUSpan + panU,
+        uMax: uCenter + (1 - fx) * newUSpan + panU,
+        degMin: degCenter - (1 - fy) * newDegSpan + panDeg,
+        degMax: degCenter + fy * newDegSpan + panDeg,
+      }, cfg);
+      updateFrftHint();
+      syncSliders();
+      scheduleFrftRefine();
+      render();
+    } else if (frftPointers.size === 1 && frftPanStart && state.frftZoom) {
+      const dx = e.clientX - frftPanStart.x;
+      const dy = e.clientY - frftPanStart.y;
+      const b = frftPanStart.bounds;
+      const uSpan = b.uMax - b.uMin;
+      const degSpan = b.degMax - b.degMin;
+      const du = -(dx / plotW) * uSpan;
+      const ddeg = (dy / plotH) * degSpan;
+      state.frftZoom = clampFrftZoom({
+        uMin: b.uMin + du,
+        uMax: b.uMax + du,
+        degMin: b.degMin + ddeg,
+        degMax: b.degMax + ddeg,
+      }, cfg);
+      scheduleFrftRefine();
+      render();
+    }
+  }
 });
-canvas.addEventListener('pointerup', () => { dragging = false; });
-canvas.addEventListener('pointercancel', () => { dragging = false; });
+function endPointer(e) {
+  dragging = false;
+  frftPointers.delete(e.pointerId);
+  if (frftPointers.size < 2) frftPinchStart = null;
+  if (frftPointers.size === 0) frftPanStart = null;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
 
 function hsvToRgb(h, s, v) {
   const i = Math.floor(h * 6);
@@ -1229,7 +1403,7 @@ function getFrFTActivePrimes(P, S) {
   return active;
 }
 
-function evalFrFTRow(alpha, active, cfg, steps, magsOut, resOut, phasesOut) {
+function evalFrFTRow(alpha, active, cfg, steps, magsOut, resOut, phasesOut, uMinOverride, uMaxOverride) {
   const sigma = cfg.sigma;
   const sig2 = sigma * sigma;
   const c = Math.cos(alpha);
@@ -1249,7 +1423,8 @@ function evalFrFTRow(alpha, active, cfg, steps, magsOut, resOut, phasesOut) {
 
   let maxMag = 1e-6;
   const nActive = active.length;
-  const uMin = cfg.uMin, uSpan = cfg.uMax - cfg.uMin;
+  const uMin = uMinOverride !== undefined ? uMinOverride : cfg.uMin;
+  const uSpan = (uMaxOverride !== undefined ? uMaxOverride : cfg.uMax) - uMin;
   for (let i = 0; i <= steps; i++) {
     const u = uMin + (uSpan * i) / steps;
     const u2 = u * u;
@@ -1292,7 +1467,7 @@ function evalFrFTRow(alpha, active, cfg, steps, magsOut, resOut, phasesOut) {
   return maxMag;
 }
 
-function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase) {
+function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase, bounds) {
   const off = document.createElement('canvas');
   off.width = bw; off.height = bh;
   const octx = off.getContext('2d');
@@ -1302,12 +1477,15 @@ function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase) {
   const rowMags = new Float64Array(bw);
   const rowPhases = usePhase ? new Float64Array(bw) : null;
   const twoPi = 2 * Math.PI;
+  const uMin = bounds.uMin, uMax = bounds.uMax;
+  const degMin = bounds.degMin, degMax = bounds.degMax;
 
   for (let r = 0; r < bh; r++) {
-    // Top row r=0 is 90 deg (Zeta Zeros), bottom row r=bh-1 is 0 deg (Primes)
-    const frac = 1 - r / (bh - 1);
+    // Top row r=0 is degMax, bottom row r=bh-1 is degMin
+    const deg = degMax - (r / (bh - 1)) * (degMax - degMin);
+    const frac = deg / 90;
     const alpha = frac * (Math.PI / 2);
-    const rowMax = evalFrFTRow(alpha, active, cfg, bw - 1, rowMags, null, rowPhases);
+    const rowMax = evalFrFTRow(alpha, active, cfg, bw - 1, rowMags, null, rowPhases, uMin, uMax);
     const norm = Math.max(rowMax, 0.15);
 
     // Angle-based hue: cyan (190) at 0 deg -> violet (275) at 45 deg -> gold (46) at 90 deg
@@ -1341,14 +1519,20 @@ function buildFrFT2DBuffer(bw, bh, P, cfg, usePhase) {
 
 function drawFrFT2D(w, h) {
   const cfg = FRFT_RANGES[state.frftZeros] || FRFT_RANGES[25];
+  const bounds = getFrft2DBounds(cfg);
   const padL = 34, padR = 14, padT = 24, padB = 36;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
-  const bw = Math.min(cfg.maxBw, Math.max(200, Math.round(plotW * 0.55)));
-  const bh = Math.min(180, Math.max(110, Math.round(plotH * 0.45)));
-  const key = `${bw}x${bh}:${state.frftPMax}:${state.frftZeros}:${state.frftPhase ? 'P' : 'A'}`;
+  const fast = state.frftInteracting;
+  const bw = fast
+    ? Math.min(220, Math.max(140, Math.round(plotW * 0.35)))
+    : Math.min(cfg.maxBw + (state.frftZoom ? 140 : 0), Math.max(200, Math.round(plotW * 0.65)));
+  const bh = fast
+    ? Math.min(115, Math.max(80, Math.round(plotH * 0.3)))
+    : Math.min(state.frftZoom ? 220 : 180, Math.max(110, Math.round(plotH * 0.52)));
+  const key = `${bw}x${bh}:${state.frftPMax}:${state.frftZeros}:${state.frftPhase ? 'P' : 'A'}:${bounds.uMin.toFixed(4)}:${bounds.uMax.toFixed(4)}:${bounds.degMin.toFixed(3)}:${bounds.degMax.toFixed(3)}`;
   if (state.frft2DKey !== key) {
-    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax, cfg, state.frftPhase);
+    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax, cfg, state.frftPhase, bounds);
     state.frft2DKey = key;
   }
 
@@ -1361,23 +1545,27 @@ function drawFrFT2D(w, h) {
   ctx.lineWidth = 1;
   ctx.strokeRect(padL, padT, plotW, plotH);
 
-  const toX = (u) => padL + ((u - cfg.uMin) / (cfg.uMax - cfg.uMin)) * plotW;
+  const toX = (u) => padL + ((u - bounds.uMin) / (bounds.uMax - bounds.uMin)) * plotW;
+  const zoomX = (cfg.uMax - cfg.uMin) / (bounds.uMax - bounds.uMin);
 
-  // Top ticks & labels: Zeta Zeros (gold, at 90 deg) — milestone numbers + dashes for the rest
+  // Top ticks & labels: Zeta Zeros (gold, at 90 deg)
   ctx.save();
   ctx.font = '10px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
+  let lastZeroX = -1e9;
   for (let idx = 0; idx < ZEROS_100.length; idx++) {
     const u = ZEROS_100[idx] / cfg.S;
-    if (u < cfg.uMin || u > cfg.uMax) continue;
+    if (u < bounds.uMin || u > bounds.uMax) continue;
     const x = toX(u);
     const num = idx + 1;
-    const labeled = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
+    const isMilestone = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
+    const labeled = zoomX > 1.35 ? (x - lastZeroX >= 28) : isMilestone;
     if (labeled) {
       ctx.fillStyle = 'rgba(250,204,21,0.95)';
       ctx.fillText(`ρ${num}`, x, padT - 7);
       ctx.strokeStyle = 'rgba(250,204,21,0.75)';
       ctx.beginPath(); ctx.moveTo(x, padT - 4); ctx.lineTo(x, padT); ctx.stroke();
+      lastZeroX = x;
     } else {
       ctx.strokeStyle = 'rgba(250,204,21,0.6)';
       ctx.beginPath(); ctx.moveTo(x, padT - 8); ctx.lineTo(x, padT - 1); ctx.stroke();
@@ -1385,42 +1573,61 @@ function drawFrFT2D(w, h) {
   }
 
   // Bottom ticks & labels: Primes (cyan) & prime powers (soft indigo) at 0 deg
+  let lastPrimeX = -1e9;
   for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
     const pp = ALL_PRIME_POWERS[i];
     if (pp[0] > state.frftPMax) break;
     const u = cfg.S * pp[2];
-    if (u < cfg.uMin || u > cfg.uMax) continue;
+    if (u < bounds.uMin || u > bounds.uMax) continue;
     const x = toX(u);
     if (pp[3]) {
-      if (FRFT_LABEL_PRIMES.has(pp[0])) {
+      const minGap = pp[0] >= 100 ? 28 : pp[0] >= 10 ? 22 : 16;
+      const labeled = zoomX > 1.35 ? (x - lastPrimeX >= minGap) : FRFT_LABEL_PRIMES.has(pp[0]);
+      if (labeled) {
         ctx.font = '10px ui-monospace, Menlo, monospace';
         ctx.fillStyle = 'rgba(56,217,245,0.95)';
         ctx.fillText(String(pp[0]), x, padT + plotH + 14);
         ctx.strokeStyle = 'rgba(56,217,245,0.75)';
         ctx.beginPath(); ctx.moveTo(x, padT + plotH); ctx.lineTo(x, padT + plotH + 4); ctx.stroke();
+        lastPrimeX = x;
       } else {
         ctx.strokeStyle = 'rgba(56,217,245,0.55)';
         ctx.beginPath(); ctx.moveTo(x, padT + plotH + 2); ctx.lineTo(x, padT + plotH + 9); ctx.stroke();
       }
-    } else if (FRFT_LABEL_POWERS[pp[0]]) {
-      ctx.font = '9px ui-monospace, Menlo, monospace';
-      ctx.fillStyle = 'rgba(139,172,255,0.85)';
-      ctx.fillText(FRFT_LABEL_POWERS[pp[0]], x, padT + plotH + 13);
-      ctx.strokeStyle = 'rgba(139,172,255,0.6)';
-      ctx.beginPath(); ctx.moveTo(x, padT + plotH); ctx.lineTo(x, padT + plotH + 3); ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(139,172,255,0.38)';
-      ctx.beginPath(); ctx.moveTo(x, padT + plotH + 2); ctx.lineTo(x, padT + plotH + 6); ctx.stroke();
+      const powerLabel = FRFT_LABEL_POWERS[pp[0]] || (zoomX > 1.8 ? String(pp[0]) : null);
+      if (powerLabel && (FRFT_LABEL_POWERS[pp[0]] || x - lastPrimeX >= 22)) {
+        ctx.font = '9px ui-monospace, Menlo, monospace';
+        ctx.fillStyle = 'rgba(139,172,255,0.85)';
+        ctx.fillText(powerLabel, x, padT + plotH + 13);
+        ctx.strokeStyle = 'rgba(139,172,255,0.6)';
+        ctx.beginPath(); ctx.moveTo(x, padT + plotH); ctx.lineTo(x, padT + plotH + 3); ctx.stroke();
+        if (zoomX > 1.35) lastPrimeX = x;
+      } else {
+        ctx.strokeStyle = 'rgba(139,172,255,0.38)';
+        ctx.beginPath(); ctx.moveTo(x, padT + plotH + 2); ctx.lineTo(x, padT + plotH + 6); ctx.stroke();
+      }
     }
   }
   ctx.font = '10px ui-monospace, Menlo, monospace';
 
-  // Left axis angle ticks: 0 deg (bottom) -> 90 deg (top)
+  // Left axis angle ticks: degMin (bottom) -> degMax (top)
   ctx.fillStyle = 'rgba(255,255,255,0.65)';
   ctx.textAlign = 'right';
-  for (const deg of [0, 30, 45, 60, 90]) {
-    const y = padT + (1 - deg / 90) * plotH;
-    ctx.fillText(`${deg}°`, padL - 5, y + 3);
+  const degSpan = bounds.degMax - bounds.degMin;
+  let degTicks;
+  if (!state.frftZoom) {
+    degTicks = [0, 30, 45, 60, 90];
+  } else {
+    const step = degSpan > 50 ? 15 : degSpan > 25 ? 10 : degSpan > 12 ? 5 : degSpan > 5 ? 2 : degSpan > 2.5 ? 1 : 0.5;
+    degTicks = [];
+    const first = Math.ceil(bounds.degMin / step) * step;
+    for (let d = first; d <= bounds.degMax + 1e-6; d += step) degTicks.push(d);
+  }
+  for (const deg of degTicks) {
+    const y = padT + (1 - (deg - bounds.degMin) / degSpan) * plotH;
+    const lbl = Number.isInteger(deg) ? `${deg}°` : `${deg.toFixed(1)}°`;
+    ctx.fillText(lbl, padL - 5, y + 3);
   }
   ctx.restore();
 }
