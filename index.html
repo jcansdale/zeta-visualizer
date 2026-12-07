@@ -1215,7 +1215,7 @@ function drawSum(w, h) {
   if (isEta && cAbs(trueEta) < 25) includePt(trueEta);
   if (emEnd && cAbs(emEnd) < 25) includePt(emEnd);
 
-  const padL = 28, padR = 28, padT = 112, padB = 34;
+  const padL = 28, padR = 28, padT = 28, padB = 34;
   const availW = Math.max(80, w - padL - padR);
   const availH = Math.max(80, h - padT - padB);
   const spanX = Math.max(0.8, (maxX - minX) * 1.18);
@@ -1256,10 +1256,10 @@ function drawSum(w, h) {
   ctx.fillText('Re', w - 24, Math.min(h - 10, Math.max(16, oy - 6)));
   ctx.fillText('Im', Math.min(w - 24, Math.max(6, ox + 6)), 16);
 
-  // Active inspected term (hover previews, click pins, default = latest term N)
+  // Active inspected term (only when hovering or tapped)
   const activeInspect = state.sumHoverN || state.sumSelectedN;
-  const inspectN = Math.max(1, Math.min(N, activeInspect || N));
-  const isFocused = Boolean(activeInspect && activeInspect <= N);
+  const inspectN = (activeInspect && activeInspect <= N) ? activeInspect : null;
+  const isFocused = inspectN !== null;
   lastSumSegments = [];
   let hlSeg = null;
 
@@ -1321,7 +1321,7 @@ function drawSum(w, h) {
     ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
     const tw = ctx.measureText(tag).width + 10;
     const bx = Math.max(8, Math.min(w - tw - 8, mx - tw * 0.5));
-    const by = Math.max(90, Math.min(h - 24, my - 22));
+    const by = Math.max(12, Math.min(h - 24, my - 22));
     ctx.fillStyle = 'rgba(15,23,42,0.9)';
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 1;
@@ -1438,57 +1438,44 @@ function drawSum(w, h) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Top-left live step-by-step equation card for inspected term n = inspectN
-  const k = inspectN;
-  const lnK = Math.log(k);
-  const rK = Math.exp(-re * lnK);
-  const angK = -im * lnK;
-  const signK = (isEta && (k % 2 === 0)) ? -1 : 1;
-  const pfx = signK < 0 ? '−' : '';
-  const vx = signK * rK * Math.cos(angK);
-  const vy = signK * rK * Math.sin(angK);
-  const sk = pts[k];
-  const target = isEta ? trueEta : trueZ;
-  const est = (isEM && emEnd) ? emEnd : [sx, sy];
-  const err = cAbs(cSub(est, target));
+  // Compact hover-only equation card for the hovered/tapped arrow
+  if (inspectN !== null) {
+    const k = inspectN;
+    const lnK = Math.log(k);
+    const rK = Math.exp(-re * lnK);
+    const angK = -im * lnK;
+    const signK = (isEta && (k % 2 === 0)) ? -1 : 1;
+    const pfx = signK < 0 ? '−' : '';
+    const vx = signK * rK * Math.cos(angK);
+    const vy = signK * rK * Math.sin(angK);
 
-  const line1 = `n=${k}:  ${pfx}1 / ${k}^(${re.toFixed(2)} ${fmtSigned(im, 2)}i)`;
-  const line2 = `= ${pfx}(1 / ${k}^${re.toFixed(2)}) · e^(−i · ${im.toFixed(2)} · ln ${k})`;
-  const line3 = `= ${pfx}${rK.toFixed(3)} · (cos(${angK.toFixed(2)}) + i·sin(${angK.toFixed(2)}))`;
-  const line4 = `= ${vx >= 0 ? '+' : '−'}${Math.abs(vx).toFixed(3)} ${fmtSigned(vy, 3)}i    |    S_${k} = ${sk[0].toFixed(3)} ${fmtSigned(sk[1], 3)}i`;
-  const statusTag = state.sumHoverN ? 'hovering' : state.sumSelectedN ? 'pinned (tap bg to clear)' : `tap/hover arrow · err=${err < 10 ? err.toFixed(4) : err.toFixed(1)}`;
+    const eqLine = `${pfx}1 / ${k}^(${re.toFixed(2)} ${fmtSigned(im, 2)}i)`;
+    const valLine = `= ${vx >= 0 ? '+' : '−'}${Math.abs(vx).toFixed(3)} ${fmtSigned(vy, 3)}i`;
 
-  ctx.save();
-  const cardW = Math.min(w - 20, 460);
-  ctx.fillStyle = 'rgba(18,18,26,0.86)';
-  ctx.strokeStyle = isFocused ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(10, 10, cardW, 96, 8);
-  ctx.fill();
-  ctx.stroke();
+    ctx.save();
+    ctx.font = '700 12px ui-monospace, Menlo, monospace';
+    const w1 = ctx.measureText(eqLine).width;
+    ctx.font = '600 12px ui-monospace, Menlo, monospace';
+    const w2 = ctx.measureText(valLine).width;
+    const cardW = Math.min(w - 20, Math.max(w1, w2) + 24);
+    ctx.fillStyle = 'rgba(18,18,26,0.88)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(10, 10, cardW, 46, 8);
+    ctx.fill();
+    ctx.stroke();
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 11px ui-monospace, Menlo, monospace';
-  ctx.fillText(line1, 18, 26);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 12px ui-monospace, Menlo, monospace';
+    ctx.fillText(eqLine, 22, 28);
 
-  ctx.fillStyle = 'rgba(196,181,253,0.95)';
-  ctx.font = '10.5px ui-monospace, Menlo, monospace';
-  ctx.fillText(line2, 18, 43);
-
-  ctx.fillStyle = 'rgba(186,230,253,0.92)';
-  ctx.font = '10.5px ui-monospace, Menlo, monospace';
-  ctx.fillText(line3, 18, 60);
-
-  ctx.fillStyle = '#fde047';
-  ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
-  ctx.fillText(line4, 18, 77);
-
-  ctx.fillStyle = 'rgba(148,163,184,0.85)';
-  ctx.font = '9.5px ui-monospace, Menlo, monospace';
-  ctx.fillText(statusTag, 18, 94);
-  ctx.restore();
+    ctx.fillStyle = '#fde047';
+    ctx.font = '600 12px ui-monospace, Menlo, monospace';
+    ctx.fillText(valLine, 22, 46);
+    ctx.restore();
+  }
 }
 
 function drawSpiral(w, h) {
