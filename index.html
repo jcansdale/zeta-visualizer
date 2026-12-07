@@ -1126,7 +1126,7 @@ function drawFrFT(w, h) {
       ctx.beginPath();
       ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
       ctx.stroke();
-      ctx.fillText(String(p), x, padT + plotH + 14);
+      ctx.fillText(String(p), x, padT - 7);
     }
     ctx.restore();
   }
@@ -1247,7 +1247,7 @@ function drawFrFT(w, h) {
   for (let i = 0; i <= steps; i++) {
     const u = uMin + ((uMax - uMin) * i) / steps;
     const x = toX(u);
-    const y = baseY - res[i] * scaleY * 0.55;
+    const y = Math.min(padT + plotH, baseY - res[i] * scaleY * 0.2);
     if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.stroke();
