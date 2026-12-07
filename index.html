@@ -1302,7 +1302,7 @@ function drawSum(w, h) {
 
   // Highlight inspected arrow on top
   if (hlSeg) {
-    const { n, x0, y0, x1, y1 } = hlSeg;
+    const { x0, y0, x1, y1 } = hlSeg;
     ctx.save();
     ctx.shadowColor = 'rgba(255,255,255,0.65)';
     ctx.shadowBlur = 10;
@@ -1314,25 +1314,6 @@ function drawSum(w, h) {
     ctx.stroke();
     ctx.restore();
     drawArrowhead(x0, y0, x1, y1, 8, '#ffffff');
-    // Small n=k pill near midpoint
-    const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
-    const tag = `n=${n}`;
-    ctx.save();
-    ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
-    const tw = ctx.measureText(tag).width + 10;
-    const bx = Math.max(8, Math.min(w - tw - 8, mx - tw * 0.5));
-    const by = Math.max(12, Math.min(h - 24, my - 22));
-    ctx.fillStyle = 'rgba(15,23,42,0.9)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, tw, 17, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.fillText(tag, bx + tw * 0.5, by + 12);
-    ctx.restore();
   }
 
   // Animated growing partial next arrow
@@ -1438,9 +1419,9 @@ function drawSum(w, h) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Compact hover-only equation card for the hovered/tapped arrow
-  if (inspectN !== null) {
-    const k = inspectN;
+  // Compact hover-only equation card positioned right at the hovered/tapped arrow
+  if (hlSeg) {
+    const k = hlSeg.n;
     const lnK = Math.log(k);
     const rK = Math.exp(-re * lnK);
     const angK = -im * lnK;
@@ -1453,27 +1434,34 @@ function drawSum(w, h) {
     const valLine = `= ${vx >= 0 ? '+' : '−'}${Math.abs(vx).toFixed(3)} ${fmtSigned(vy, 3)}i`;
 
     ctx.save();
-    ctx.font = '700 12px ui-monospace, Menlo, monospace';
+    ctx.font = '700 11.5px ui-monospace, Menlo, monospace';
     const w1 = ctx.measureText(eqLine).width;
-    ctx.font = '600 12px ui-monospace, Menlo, monospace';
+    ctx.font = '600 11.5px ui-monospace, Menlo, monospace';
     const w2 = ctx.measureText(valLine).width;
-    const cardW = Math.min(w - 20, Math.max(w1, w2) + 24);
-    ctx.fillStyle = 'rgba(18,18,26,0.88)';
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    const cardW = Math.min(w - 16, Math.max(w1, w2) + 20);
+    const cardH = 42;
+    const mx = (hlSeg.x0 + hlSeg.x1) * 0.5;
+    const my = (hlSeg.y0 + hlSeg.y1) * 0.5;
+    const bx = Math.max(8, Math.min(w - cardW - 8, mx - cardW * 0.5));
+    const preferTop = my - cardH - 12;
+    const by = preferTop >= 8 ? preferTop : Math.min(h - cardH - 8, my + 12);
+
+    ctx.fillStyle = 'rgba(15,23,42,0.92)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(10, 10, cardW, 46, 8);
+    ctx.roundRect(bx, by, cardW, cardH, 7);
     ctx.fill();
     ctx.stroke();
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '700 12px ui-monospace, Menlo, monospace';
-    ctx.fillText(eqLine, 22, 28);
+    ctx.font = '700 11.5px ui-monospace, Menlo, monospace';
+    ctx.fillText(eqLine, bx + 10, by + 17);
 
     ctx.fillStyle = '#fde047';
-    ctx.font = '600 12px ui-monospace, Menlo, monospace';
-    ctx.fillText(valLine, 22, 46);
+    ctx.font = '600 11.5px ui-monospace, Menlo, monospace';
+    ctx.fillText(valLine, bx + 10, by + 34);
     ctx.restore();
   }
 }
