@@ -42,13 +42,13 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .segmented {
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(6, 1fr);
     background: var(--panel2); border-radius: 10px; padding: 3px;
     border: 1px solid var(--border);
   }
   .segmented button {
     border: none; background: transparent; color: var(--muted);
-    font-size: 13px; font-weight: 600; padding: 7px 4px; border-radius: 7px;
+    font-size: 12.5px; font-weight: 600; padding: 7px 3px; border-radius: 7px;
     cursor: pointer; transition: background 0.15s, color 0.15s;
   }
   .segmented button.active { background: #2c2c36; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
@@ -117,6 +117,7 @@
       </div>
     </div>
     <div class="segmented" id="modeTabs">
+      <button data-mode="sum">Sum</button>
       <button data-mode="curve" class="active">Spiral</button>
       <button data-mode="domain">Domain</button>
       <button data-mode="magnitude">|ζ(s)|</button>
@@ -128,6 +129,35 @@
   <div class="stage" id="stage">
     <canvas id="canvas"></canvas>
     <div class="hint" id="hint">Origin (yellow ring) = zeros of ζ(s)</div>
+  </div>
+
+  <div class="controls hidden" id="sumControls">
+    <div class="row">
+      <button class="btn primary" id="sumPlayBtn">▶ Animate</button>
+      <div class="chips" id="sumMethodChips">
+        <button class="btn active-outline" data-method="eta">η(s) Alt</button>
+        <button class="btn" data-method="direct">Σ n⁻ˢ</button>
+        <button class="btn" data-method="em">Euler–Mac</button>
+      </div>
+      <div class="chips" id="sumPresetChips">
+        <button class="btn" data-preset="conv">σ=1.5</button>
+        <button class="btn zero" data-preset="z1">ρ₁</button>
+        <button class="btn zero" data-preset="z2">ρ₂</button>
+        <button class="btn zero" data-preset="z3">ρ₃</button>
+      </div>
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="sumNLabel">N = 30</span>
+      <input type="range" id="sumNSlider" min="1" max="120" step="1" value="30">
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="sumSigmaLabel">σ = 0.50</span>
+      <input type="range" id="sumSigmaSlider" min="0.05" max="2.00" step="0.01" value="0.50">
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="sumTLabel">t = 14.13</span>
+      <input type="range" class="purple" id="sumTSlider" min="0" max="52" step="0.05" value="14.13">
+    </div>
   </div>
 
   <div class="controls" id="lineControls">
@@ -379,7 +409,11 @@ const state = {
   frftZoom: null,
   frftInteracting: false,
   frft2DImage: null,
-  frft2DKey: ''
+  frft2DKey: '',
+  sumMethod: 'eta',
+  sumN: 30,
+  sumNFloat: 30,
+  sumT: 14.13472514
 };
 
 function posToPMax(pos) {
@@ -432,6 +466,14 @@ const frftAngleSlider = document.getElementById('frftAngleSlider');
 const frftPMaxSlider = document.getElementById('frftPMaxSlider');
 const frftAngleLabel = document.getElementById('frftAngleLabel');
 const frftPMaxLabel = document.getElementById('frftPMaxLabel');
+const sumControls = document.getElementById('sumControls');
+const sumPlayBtn = document.getElementById('sumPlayBtn');
+const sumNSlider = document.getElementById('sumNSlider');
+const sumSigmaSlider = document.getElementById('sumSigmaSlider');
+const sumTSlider = document.getElementById('sumTSlider');
+const sumNLabel = document.getElementById('sumNLabel');
+const sumSigmaLabel = document.getElementById('sumSigmaLabel');
+const sumTLabel = document.getElementById('sumTLabel');
 
 document.getElementById('reloadBtn').addEventListener('click', () => {
   const url = new URL(location.href);
@@ -461,6 +503,7 @@ function updatePlayBtn() {
   playBtn.textContent = label;
   primePlayBtn.textContent = label;
   frftPlayBtn.textContent = label;
+  sumPlayBtn.textContent = label;
 }
 function syncSliders() {
   sigmaSlider.value = state.sigma;
@@ -487,6 +530,15 @@ function syncSliders() {
   frftResetZoomBtn.classList.toggle('hidden', !(state.frft2D && state.frftZoom));
   document.querySelectorAll('#frftRangeChips button').forEach(b => {
     b.classList.toggle('active-outline', parseInt(b.dataset.zcount, 10) === state.frftZeros);
+  });
+  sumNSlider.value = state.sumN;
+  sumSigmaSlider.value = state.sigma;
+  sumTSlider.value = state.sumT;
+  sumNLabel.textContent = `N = ${state.sumN}`;
+  sumSigmaLabel.textContent = `σ = ${state.sigma.toFixed(2)}`;
+  sumTLabel.textContent = `t = ${state.sumT.toFixed(2)}`;
+  document.querySelectorAll('#sumMethodChips button').forEach(b => {
+    b.classList.toggle('active-outline', b.dataset.method === state.sumMethod);
   });
   document.querySelectorAll('#frftAngleChips button').forEach(b => {
     const a = parseFloat(b.dataset.angle);
@@ -524,6 +576,7 @@ function updatePrimeHint() {
 
 // Mode switching & URL hash routing
 const HASH_TO_MODE = {
+  sum: 'sum', series: 'sum',
   spiral: 'curve', curve: 'curve',
   domain: 'domain',
   magnitude: 'magnitude', abs: 'magnitude', zeta: 'magnitude',
@@ -544,16 +597,28 @@ function syncHash(replace = false) {
     location.hash = target;
   }
 }
+function updateSumHint() {
+  if (state.sumMethod === 'eta') {
+    hint.textContent = 'Cyan = +n⁻ˢ   Purple = −n⁻ˢ   Gold = ζ(s) = η(s)/(1−2¹⁻ˢ)';
+  } else if (state.sumMethod === 'em') {
+    hint.textContent = 'Cyan = Σ n⁻ˢ   Orange dashed = Euler–Maclaurin tail → ζ(s)';
+  } else {
+    hint.textContent = 'Each arrow = n⁻ˢ (length n⁻ᵟ, angle −t·ln n)   Gold = ζ(s)';
+  }
+}
 function applyMode(mode, { updateHash = true } = {}) {
   state.mode = mode;
   state.playing = false;
   updatePlayBtn();
   document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
-  lineControls.classList.toggle('hidden', mode === 'domain' || mode === 'primes' || mode === 'frft');
+  sumControls.classList.toggle('hidden', mode !== 'sum');
+  lineControls.classList.toggle('hidden', mode === 'sum' || mode === 'domain' || mode === 'primes' || mode === 'frft');
   domainControls.classList.toggle('hidden', mode !== 'domain');
   primesControls.classList.toggle('hidden', mode !== 'primes');
   frftControls.classList.toggle('hidden', mode !== 'frft');
-  if (mode === 'domain') {
+  if (mode === 'sum') {
+    updateSumHint();
+  } else if (mode === 'domain') {
     hint.textContent = 'Drag anywhere to probe s → ζ(s)';
   } else if (mode === 'curve') {
     hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
@@ -585,6 +650,65 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
   applyMode(btn.dataset.mode);
 });
 window.addEventListener('hashchange', applyHashRoute);
+
+// Sum tab event listeners
+sumPlayBtn.addEventListener('click', () => {
+  if (!state.playing && state.sumN >= 119) {
+    state.sumN = 1;
+    state.sumNFloat = 1;
+    syncSliders();
+  }
+  state.playing = !state.playing;
+  updatePlayBtn();
+});
+sumNSlider.addEventListener('input', () => {
+  state.sumN = parseInt(sumNSlider.value, 10);
+  state.sumNFloat = state.sumN;
+  syncSliders();
+  render();
+});
+sumSigmaSlider.addEventListener('input', () => {
+  state.sigma = parseFloat(sumSigmaSlider.value);
+  syncSliders();
+  render();
+});
+sumTSlider.addEventListener('input', () => {
+  state.sumT = parseFloat(sumTSlider.value);
+  syncSliders();
+  render();
+});
+document.getElementById('sumMethodChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-method]');
+  if (!btn) return;
+  state.sumMethod = btn.dataset.method;
+  updateSumHint();
+  syncSliders();
+  render();
+});
+document.getElementById('sumPresetChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-preset]');
+  if (!btn) return;
+  state.playing = false;
+  updatePlayBtn();
+  const p = btn.dataset.preset;
+  if (p === 'conv') {
+    state.sigma = 1.5;
+    state.sumT = 6.0;
+    state.sumMethod = 'direct';
+    updateSumHint();
+  } else if (p === 'z1') {
+    state.sigma = 0.5;
+    state.sumT = KNOWN_ZEROS[0];
+  } else if (p === 'z2') {
+    state.sigma = 0.5;
+    state.sumT = KNOWN_ZEROS[1];
+  } else if (p === 'z3') {
+    state.sigma = 0.5;
+    state.sumT = KNOWN_ZEROS[2];
+  }
+  syncSliders();
+  render();
+});
 
 primePlayBtn.addEventListener('click', () => {
   if (!state.playing) {
@@ -933,6 +1057,16 @@ function fmtSigned(v, d) {
 }
 
 function updateReadout() {
+  if (state.mode === 'sum') {
+    const re = state.sigma, im = state.sumT;
+    const z = zeta(re, im);
+    const mag = cAbs(z);
+    const mName = state.sumMethod === 'eta' ? 'η(s) alternating'
+                : state.sumMethod === 'em' ? 'Euler–Maclaurin'
+                : 'Σ n⁻ˢ direct';
+    readout.textContent = `${mName} (N=${state.sumN})  |  s = ${re.toFixed(2)} ${fmtSigned(im, 3)}i  |  ζ(s) = ${z[0].toFixed(3)} ${fmtSigned(z[1], 3)}i (|ζ|=${mag.toFixed(3)})`;
+    return;
+  }
   if (state.mode === 'frft') {
     const a = state.frftAngle;
     const domainName = a < 2 ? 'Primes domain' : a > 88 ? `First ${state.frftZeros} zeros` : 'Phase-space rotation';
@@ -954,6 +1088,292 @@ function updateReadout() {
   const z = zeta(s[0], s[1]);
   const mag = cAbs(z);
   readout.textContent = `s = ${s[0].toFixed(2)} ${fmtSigned(s[1], 3)}i   |   ζ(s) = ${z[0].toFixed(3)} ${fmtSigned(z[1], 3)}i   (|ζ| = ${mag < 100 ? mag.toFixed(3) : mag.toExponential(1)})`;
+}
+
+function drawArrowhead(x1, y1, x2, y2, size, color) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < size * 1.4) return;
+  const ang = Math.atan2(dy, dx);
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - size * Math.cos(ang - 0.42), y2 - size * Math.sin(ang - 0.42));
+  ctx.lineTo(x2 - size * Math.cos(ang + 0.42), y2 - size * Math.sin(ang + 0.42));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSum(w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const re = state.sigma;
+  const im = state.sumT;
+  const method = state.sumMethod;
+  const N = Math.max(1, state.sumN);
+  const frac = (state.playing && state.sumNFloat > N) ? Math.min(1, state.sumNFloat - N) : 0;
+  const trueZ = zeta(re, im);
+  const isEta = method === 'eta';
+  const isEM = method === 'em';
+
+  // Exact eta(s) = (1 - 2^(1-s)) * zeta(s)
+  const factorEta = cSub([1, 0], cPowReal(2, [1 - re, -im]));
+  const trueEta = cMul(factorEta, trueZ);
+
+  // Build tip-to-tail partial sum vertices
+  const pts = [[0, 0]];
+  let sx = 0, sy = 0;
+  for (let n = 1; n <= N; n++) {
+    const ln = Math.log(n);
+    const r = Math.exp(-re * ln);
+    const ang = -im * ln;
+    const sign = (isEta && (n % 2 === 0)) ? -1 : 1;
+    sx += sign * r * Math.cos(ang);
+    sy += sign * r * Math.sin(ang);
+    pts.push([sx, sy]);
+  }
+  let tipX = sx, tipY = sy;
+  if (frac > 0.001 && N < 120) {
+    const nNext = N + 1;
+    const ln = Math.log(nNext);
+    const r = Math.exp(-re * ln) * frac;
+    const ang = -im * ln;
+    const sign = (isEta && (nNext % 2 === 0)) ? -1 : 1;
+    tipX += sign * r * Math.cos(ang);
+    tipY += sign * r * Math.sin(ang);
+  }
+
+  // Euler-Maclaurin tail correction from S_N: N^(1-s)/(s-1) - 0.5*N^(-s)
+  let emEnd = null;
+  if (isEM && !(Math.abs(re - 1) < 1e-4 && Math.abs(im) < 1e-4)) {
+    const nMinS = cPowReal(N, [-re, -im]);
+    const nOneMinS = cPowReal(N, [1 - re, -im]);
+    const integral = cDiv(nOneMinS, [re - 1, im]);
+    const tail = cSub(integral, cScale(0.5, nMinS));
+    emEnd = [sx + tail[0], sy + tail[1]];
+  }
+
+  // Compute bounding box so all arrows + targets fit with comfortable margins
+  let minX = -0.35, maxX = 1.25, minY = -0.65, maxY = 0.65;
+  const includePt = (p) => {
+    if (!p || !isFinite(p[0]) || !isFinite(p[1])) return;
+    if (p[0] < minX) minX = p[0];
+    if (p[0] > maxX) maxX = p[0];
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+  };
+  for (let i = 0; i < pts.length; i++) includePt(pts[i]);
+  includePt([tipX, tipY]);
+  if (cAbs(trueZ) < 25) includePt(trueZ);
+  if (isEta && cAbs(trueEta) < 25) includePt(trueEta);
+  if (emEnd && cAbs(emEnd) < 25) includePt(emEnd);
+
+  const padL = 28, padR = 28, padT = 62, padB = 34;
+  const availW = Math.max(80, w - padL - padR);
+  const availH = Math.max(80, h - padT - padB);
+  const spanX = Math.max(0.8, (maxX - minX) * 1.18);
+  const spanY = Math.max(0.8, (maxY - minY) * 1.18);
+  const scale = Math.min(availW / spanX, availH / spanY);
+  const midX = (minX + maxX) * 0.5;
+  const midY = (minY + maxY) * 0.5;
+  const toX = (x) => padL + availW * 0.5 + (x - midX) * scale;
+  const toY = (y) => padT + availH * 0.5 - (y - midY) * scale;
+
+  const ox = toX(0), oy = toY(0);
+
+  // Subtle grid & axes
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.arc(ox, oy, scale, 0, Math.PI * 2); // unit circle |z|=1
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.beginPath();
+  ctx.moveTo(0, oy); ctx.lineTo(w, oy);
+  ctx.moveTo(ox, 0); ctx.lineTo(ox, h);
+  ctx.stroke();
+
+  // Origin zero ring (matches Spiral tab)
+  ctx.beginPath();
+  ctx.arc(ox, oy, 7, 0, Math.PI * 2);
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.75;
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.42)';
+  ctx.font = '11px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('Re', w - 24, Math.min(h - 10, Math.max(16, oy - 6)));
+  ctx.fillText('Im', Math.min(w - 24, Math.max(6, ox + 6)), 16);
+
+  // Draw tip-to-tail vectors
+  for (let n = 1; n <= N; n++) {
+    const p0 = pts[n - 1], p1 = pts[n];
+    const x0 = toX(p0[0]), y0 = toY(p0[1]);
+    const x1 = toX(p1[0]), y1 = toY(p1[1]);
+    const fracIdx = (n - 1) / Math.max(1, N - 1);
+    const col = isEta
+      ? (n % 2 === 1 ? 'rgba(56,189,248,0.92)' : 'rgba(192,132,252,0.92)')
+      : `hsl(${192 + fracIdx * 65}, 88%, ${64 - fracIdx * 10}%)`;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = n <= 4 ? 2.4 : n <= 15 ? 1.8 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    const segPx = Math.hypot(x1 - x0, y1 - y0);
+    if (segPx >= 11) {
+      drawArrowhead(x0, y0, x1, y1, n <= 3 ? 7 : 5.5, col);
+    }
+
+    // Label first few terms directly alongside their arrows
+    if (n <= 6 && segPx >= 28) {
+      const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
+      const nx = -(y1 - y0) / segPx, ny = (x1 - x0) / segPx;
+      ctx.fillStyle = col;
+      ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'center';
+      const lbl = n === 1 ? '1' : `${isEta ? (n % 2 === 1 ? '+' : '−') : '+'}${n}⁻ˢ`;
+      ctx.fillText(lbl, mx + nx * 11, my + ny * 11 + 3);
+    }
+  }
+
+  // Animated growing partial next arrow
+  if (frac > 0.001 && N < 120) {
+    const x0 = toX(sx), y0 = toY(sy);
+    const x1 = toX(tipX), y1 = toY(tipY);
+    const nNext = N + 1;
+    const col = isEta
+      ? (nNext % 2 === 1 ? 'rgba(56,189,248,0.7)' : 'rgba(192,132,252,0.7)')
+      : 'rgba(56,189,248,0.7)';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
+  // In Eta mode: show exact eta(s) and the scaling arrow to zeta(s)
+  if (isEta && cAbs(trueEta) < 25) {
+    const ex = toX(trueEta[0]), ey = toY(trueEta[1]);
+    const zx = toX(trueZ[0]), zy = toY(trueZ[1]);
+    if (Math.hypot(zx - ex, zy - ey) > 12 && cAbs(trueZ) < 25) {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = 'rgba(250,204,21,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(zx, zy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      drawArrowhead(ex, ey, zx, zy, 8, '#facc15');
+      const mx = (ex + zx) * 0.5, my = (ey + zy) * 0.5;
+      ctx.fillStyle = '#fde047';
+      ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('÷ (1 − 2¹⁻ˢ)', mx, my - 8);
+      ctx.restore();
+    }
+    ctx.beginPath();
+    ctx.arc(ex, ey, 5.5, 0, Math.PI * 2);
+    ctx.strokeStyle = '#c084fc';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#d8b4fe';
+    ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('η(s)', ex + 9, ey + 4);
+  }
+
+  // In Euler-Maclaurin mode: show tail correction arrow from S_N to zeta(s)
+  if (isEM && emEnd && cAbs(emEnd) < 25) {
+    const x0 = toX(sx), y0 = toY(sy);
+    const x1 = toX(emEnd[0]), y1 = toY(emEnd[1]);
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawArrowhead(x0, y0, x1, y1, 8, '#fb923c');
+    const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
+    if (Math.hypot(x1 - x0, y1 - y0) > 26) {
+      ctx.fillStyle = '#fdba74';
+      ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('tail N¹⁻ˢ/(s−1)', mx, my - 8);
+    }
+    ctx.restore();
+  }
+
+  // True zeta(s) target marker
+  if (cAbs(trueZ) < 25) {
+    const zx = toX(trueZ[0]), zy = toY(trueZ[1]);
+    ctx.save();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(zx, zy, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(zx, zy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fill();
+    ctx.fillStyle = '#fde047';
+    ctx.font = '600 11px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ζ(s)', zx + 11, zy - 6);
+    ctx.restore();
+  }
+
+  // Current partial sum tip dot
+  const tx = toX(tipX), ty = toY(tipY);
+  ctx.beginPath();
+  ctx.arc(tx, ty, 4.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Top-left live term inspector card
+  const lastLen = Math.pow(N, -re);
+  const lastDeg = ((-im * Math.log(N) * 180 / Math.PI) % 360 + 360) % 360;
+  const target = isEta ? trueEta : trueZ;
+  const est = (isEM && emEnd) ? emEnd : [sx, sy];
+  const err = cAbs(cSub(est, target));
+  const formulaTxt = isEta
+    ? 'η(s) = Σ (−1)ⁿ⁻¹ n⁻ˢ   →   ζ(s) = η(s) / (1 − 2¹⁻ˢ)'
+    : isEM
+      ? 'ζ(s) ≈ Σ n⁻ˢ + N¹⁻ˢ/(s−1) − ½N⁻ˢ'
+      : (re > 1 ? 'ζ(s) = Σ n⁻ˢ   (converges for σ > 1)' : 'Σ n⁻ˢ   (diverges for σ ≤ 1 — orbits ζ(s)!)');
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(18,18,26,0.78)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(10, 10, Math.min(w - 20, 390), 42, 8);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.font = '600 11px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(formulaTxt, 18, 26);
+  ctx.fillStyle = 'rgba(148,163,184,0.95)';
+  ctx.font = '10.5px ui-monospace, Menlo, monospace';
+  ctx.fillText(`term n=${N}: |n⁻ˢ|=${lastLen.toFixed(3)}, ∠=${lastDeg.toFixed(0)}°   |   err=${err < 10 ? err.toFixed(4) : err.toFixed(1)}`, 18, 43);
+  ctx.restore();
 }
 
 function drawSpiral(w, h) {
@@ -1898,7 +2318,8 @@ function resize() {
 
 function render() {
   updateReadout();
-  if (state.mode === 'curve') drawSpiral(cssW, cssH);
+  if (state.mode === 'sum') drawSum(cssW, cssH);
+  else if (state.mode === 'curve') drawSpiral(cssW, cssH);
   else if (state.mode === 'domain') drawDomain(cssW, cssH);
   else if (state.mode === 'primes') drawPrimes(cssW, cssH);
   else if (state.mode === 'frft') drawFrFT(cssW, cssH);
@@ -1907,7 +2328,17 @@ function render() {
 
 function tick() {
   if (state.playing) {
-    if (state.mode === 'frft') {
+    if (state.mode === 'sum') {
+      state.sumNFloat += 0.08 + state.sumNFloat * 0.015;
+      if (state.sumNFloat >= 120) {
+        state.sumNFloat = 120;
+        state.playing = false;
+        updatePlayBtn();
+      }
+      state.sumN = Math.min(120, Math.floor(state.sumNFloat));
+      syncSliders();
+      render();
+    } else if (state.mode === 'frft') {
       state.frftAngle += 0.25;
       if (state.frftAngle >= 90) {
         state.frftAngle = 90;
