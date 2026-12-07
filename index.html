@@ -1180,10 +1180,16 @@ function getPrimePowerJumps(n) {
   return { primes, jumps };
 }
 
-// Precompute prime powers up to 1500: [val, ln(p)/sqrt(val), ln(val), isPrime]
+// Precompute prime powers up to 1500: [val, ln(p)/sqrt(val), ln(val), isPrime, powerLabel]
+const SUP_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+function toSup(k) { return String(k).split('').map(d => SUP_DIGITS[+d]).join(''); }
 const ALL_PRIME_POWERS = (() => {
   const { jumps } = getPrimePowerJumps(1500);
-  return jumps.map(([v, lp, isP]) => [v, lp / Math.sqrt(v), Math.log(v), isP]);
+  return jumps.map(([v, lp, isP]) => {
+    const p = Math.round(Math.exp(lp));
+    const k = Math.round(Math.log(v) / lp);
+    return [v, lp / Math.sqrt(v), Math.log(v), isP, isP ? null : `${p}${toSup(k)}`];
+  });
 })();
 
 function drawZeroSpikes(w, h) {
@@ -1629,7 +1635,7 @@ function drawFrFT2D(w, h) {
         ctx.beginPath(); ctx.moveTo(x, padT + plotH + 2); ctx.lineTo(x, padT + plotH + 9); ctx.stroke();
       }
     } else {
-      const powerLabel = FRFT_LABEL_POWERS[pp[0]] || (zoomX > 1.8 ? String(pp[0]) : null);
+      const powerLabel = FRFT_LABEL_POWERS[pp[0]] || (zoomX > 1.8 ? pp[4] : null);
       if (powerLabel && (FRFT_LABEL_POWERS[pp[0]] || x - lastPrimeX >= 22)) {
         ctx.font = '9px ui-monospace, Menlo, monospace';
         ctx.fillStyle = 'rgba(139,172,255,0.85)';
