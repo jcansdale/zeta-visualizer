@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Zeta">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Riemann ζ(s) Visualizer</title>
+<style>
+  :root {
+    --bg: #000000;
+    --panel: #141418;
+    --panel2: #1c1c22;
+    --border: rgba(255,255,255,0.12);
+    --cyan: #38d9f5;
+    --purple: #a78bfa;
+    --yellow: #facc15;
+    --text: #f4f4f8;
+    --muted: #9ca3af;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    overflow: hidden; user-select: none; -webkit-user-select: none;
+  }
+  .app {
+    display: flex; flex-direction: column;
+    height: 100dvh; width: 100vw;
+    padding: calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    gap: 10px;
+  }
+  .header { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; }
+  .title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+  .readout {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12.5px; color: var(--cyan);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .segmented {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    background: var(--panel2); border-radius: 10px; padding: 3px;
+    border: 1px solid var(--border);
+  }
+  .segmented button {
+    border: none; background: transparent; color: var(--muted);
+    font-size: 13.5px; font-weight: 600; padding: 7px 6px; border-radius: 7px;
+    cursor: pointer; transition: background 0.15s, color 0.15s;
+  }
+  .segmented button.active { background: #2c2c36; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
+
+  .stage {
+    position: relative; flex: 1 1 auto; min-height: 0;
+    background: var(--panel); border-radius: 16px;
+    border: 1px solid var(--border); overflow: hidden;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .hint {
+    position: absolute; bottom: 8px; right: 10px;
+    font-size: 11px; color: rgba(255,255,255,0.45);
+    pointer-events: none; font-family: ui-monospace, "SF Mono", monospace;
+  }
+
+  .controls {
+    flex-shrink: 0; background: var(--panel); border-radius: 14px;
+    border: 1px solid var(--border); padding: 10px 12px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .chips {
+    display: flex; gap: 6px; overflow-x: auto; flex: 1;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+
+  .btn {
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 9px;
+    cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn.primary { background: var(--cyan); color: #041318; border-color: transparent; }
+  .btn.active-outline { border-color: var(--cyan); color: var(--cyan); }
+  .btn.zero {
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 12px;
+    padding: 6px 9px; color: #d8b4fe; border-color: rgba(167,139,250,0.35);
+    background: rgba(167,139,250,0.12);
+  }
+  .slider-row { display: flex; align-items: center; gap: 10px; }
+  .slider-label {
+    font-family: ui-monospace, "SF Mono", monospace; font-size: 12.5px;
+    width: 74px; flex-shrink: 0; color: var(--text);
+  }
+  input[type="range"] {
+    flex: 1; accent-color: var(--cyan); height: 26px; margin: 0;
+  }
+  input[type="range"].purple { accent-color: var(--purple); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="title-row">
+      <div class="title">Riemann ζ(s) Visualizer</div>
+      <div class="readout" id="readout">s = 0.50 +35.000i | ζ(s) = ...</div>
+    </div>
+    <div class="segmented" id="modeTabs">
+      <button data-mode="curve" class="active">Spiral</button>
+      <button data-mode="domain">Domain</button>
+      <button data-mode="magnitude">|ζ(s)|</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+    <div class="hint" id="hint">Origin (yellow ring) = zeros of ζ(s)</div>
+  </div>
+
+  <div class="controls" id="lineControls">
+    <div class="row">
+      <button class="btn primary" id="playBtn">▶ Animate</button>
+      <button class="btn active-outline" id="halfBtn">σ = 0.5</button>
+      <div class="chips" id="zeroChips"></div>
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="sigmaLabel">σ = 0.50</span>
+      <input type="range" id="sigmaSlider" min="0.05" max="1.50" step="0.01" value="0.50">
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="tLabel">t = 35.00</span>
+      <input type="range" class="purple" id="tSlider" min="0" max="52" step="0.05" value="35">
+    </div>
+  </div>
+
+  <div class="controls hidden" id="domainControls">
+    <div class="row">
+      <div class="chips" id="presetChips">
+        <button class="btn active-outline" data-preset="strip">Critical Strip</button>
+        <button class="btn" data-preset="pole">Pole &amp; Trivial Zeros</button>
+        <button class="btn" data-preset="zeros5">First 5 Zeros</button>
+        <button class="btn" data-preset="rho1">Zoom ρ₁</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// === Pure-JS Euler-Maclaurin Riemann Zeta Engine ===
+const KNOWN_ZEROS = [
+  14.13472514, 21.02203964, 25.01085758, 30.42487613, 32.93506159,
+  37.58617816, 40.91871901, 43.32707328, 48.00515088, 49.77383248
+];
+
+const EM_N = 18;
+const EM_LOG_N = Math.log(EM_N);
+const EM_LOGS = Array.from({ length: EM_N - 1 }, (_, i) => Math.log(i + 1));
+const BERNOULLI_FACT = [
+  1 / 12,
+  -1 / 720,
+  1 / 30240,
+  -1 / 1209600,
+  1 / 47900160,
+  -691 / 1307674368000,
+  1 / 74724249600
+];
+
+function cAdd(a, b) { return [a[0] + b[0], a[1] + b[1]]; }
+function cSub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
+function cMul(a, b) { return [a[0]*b[0] - a[1]*b[1], a[0]*b[1] + a[1]*b[0]]; }
+function cDiv(a, b) {
+  const d = b[0]*b[0] + b[1]*b[1];
+  return [(a[0]*b[0] + a[1]*b[1]) / d, (a[1]*b[0] - a[0]*b[1]) / d];
+}
+function cScale(k, a) { return [k * a[0], k * a[1]]; }
+function cExp(z) {
+  const r = Math.exp(z[0]);
+  return [r * Math.cos(z[1]), r * Math.sin(z[1])];
+}
+function cPowReal(base, z) {
+  const lb = Math.log(base);
+  return cExp([z[0] * lb, z[1] * lb]);
+}
+function cSin(z) {
+  return [Math.sin(z[0]) * Math.cosh(z[1]), Math.cos(z[0]) * Math.sinh(z[1])];
+}
+function cAbs(z) { return Math.hypot(z[0], z[1]); }
+
+// Lanczos approximation for Gamma(z)
+const LANCZOS_P = [
+  0.99999999999980993,
+  676.5203681218851,
+  -1259.1392167224028,
+  771.32342877765313,
+  -176.61502916214059,
+  12.507343278686905,
+  -0.13857109526572012,
+  9.9843695780195716e-6,
+  1.5056327351493116e-7
+];
+function cGamma(z) {
+  if (z[0] < 0.5) {
+    const pi = Math.PI;
+    const s = cSin([pi * z[0], pi * z[1]]);
+    const g = cGamma([1 - z[0], -z[1]]);
+    return cDiv([pi, 0], cMul(s, g));
+  }
+  const zm = [z[0] - 1, z[1]];
+  let x = [LANCZOS_P[0], 0];
+  for (let i = 1; i < LANCZOS_P.length; i++) {
+    x = cAdd(x, cDiv([LANCZOS_P[i], 0], [zm[0] + i, zm[1]]));
+  }
+  const t = [zm[0] + 7.5, zm[1]];
+  const logT = [Math.log(Math.hypot(t[0], t[1])), Math.atan2(t[1], t[0])];
+  const expPart = cExp(cSub(cMul([zm[0] + 0.5, zm[1]], logT), t));
+  return cScale(Math.sqrt(2 * Math.PI), cMul(expPart, x));
+}
+
+function zeta(re, im) {
+  if (Math.abs(re - 1) < 1e-6 && Math.abs(im) < 1e-6) return [1e6, 0];
+
+  if (re < 0) {
+    // Functional equation: zeta(s) = 2^s * pi^(s-1) * sin(pi*s/2) * Gamma(1-s) * zeta(1-s)
+    const s = [re, im];
+    const oneMinusS = [1 - re, -im];
+    let res = cPowReal(2, s);
+    res = cMul(res, cPowReal(Math.PI, [re - 1, im]));
+    res = cMul(res, cSin([0.5 * Math.PI * re, 0.5 * Math.PI * im]));
+    res = cMul(res, cGamma(oneMinusS));
+    return cMul(res, zeta(1 - re, -im));
+  }
+
+  let sumRe = 0, sumIm = 0;
+  for (let i = 0; i < EM_LOGS.length; i++) {
+    const ln = EM_LOGS[i];
+    const mag = Math.exp(-re * ln);
+    const ang = -im * ln;
+    sumRe += mag * Math.cos(ang);
+    sumIm += mag * Math.sin(ang);
+  }
+
+  const nMinusS = cExp([-re * EM_LOG_N, -im * EM_LOG_N]);
+  const integral = cDiv(cScale(EM_N, nMinusS), [re - 1, im]);
+  let total = [sumRe + integral[0] + 0.5 * nMinusS[0], sumIm + integral[1] + 0.5 * nMinusS[1]];
+
+  const invN2 = 1 / (EM_N * EM_N);
+  let poch = [re, im];
+  let nPow = cScale(1 / EM_N, nMinusS);
+  for (let k = 0; k < BERNOULLI_FACT.length; k++) {
+    if (k > 0) {
+      poch = cMul(cMul(poch, [re + 2*k - 1, im]), [re + 2*k, im]);
+      nPow = cScale(invN2, nPow);
+    }
+    const term = cScale(BERNOULLI_FACT[k], cMul(poch, nPow));
+    total[0] += term[0];
+    total[1] += term[1];
+  }
+  return total;
+}
+
+// === App State ===
+const state = {
+  mode: 'curve',
+  sigma: 0.5,
+  tMax: 35.0,
+  playing: false,
+  domain: { reMin: -2, reMax: 3, imMin: -2, imMax: 35 },
+  probe: [0.5, 14.13472514],
+  domainImage: null,
+  domainKey: ''
+};
+
+const PRESETS = {
+  strip:  { reMin: -2, reMax: 3, imMin: -2, imMax: 35 },
+  pole:   { reMin: -8, reMax: 4, imMin: -6, imMax: 6 },
+  zeros5: { reMin: -1, reMax: 2, imMin: 10, imMax: 35 },
+  rho1:   { reMin: -0.5, reMax: 1.5, imMin: 12, imMax: 16.5 }
+};
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const stage = document.getElementById('stage');
+const readout = document.getElementById('readout');
+const hint = document.getElementById('hint');
+const sigmaSlider = document.getElementById('sigmaSlider');
+const tSlider = document.getElementById('tSlider');
+const sigmaLabel = document.getElementById('sigmaLabel');
+const tLabel = document.getElementById('tLabel');
+const playBtn = document.getElementById('playBtn');
+const halfBtn = document.getElementById('halfBtn');
+const lineControls = document.getElementById('lineControls');
+const domainControls = document.getElementById('domainControls');
+
+// Populate zero chips
+const zeroChips = document.getElementById('zeroChips');
+KNOWN_ZEROS.forEach((zt, idx) => {
+  const b = document.createElement('button');
+  b.className = 'btn zero';
+  b.textContent = `ρ${idx + 1}`;
+  b.addEventListener('click', () => {
+    state.playing = false;
+    updatePlayBtn();
+    state.sigma = 0.5;
+    state.tMax = zt;
+    syncSliders();
+    render();
+  });
+  zeroChips.appendChild(b);
+});
+
+function updatePlayBtn() {
+  playBtn.textContent = state.playing ? '❚❚ Pause' : '▶ Animate';
+}
+function syncSliders() {
+  sigmaSlider.value = state.sigma;
+  tSlider.value = state.tMax;
+  sigmaLabel.textContent = `σ = ${state.sigma.toFixed(2)}`;
+  tLabel.textContent = `t = ${state.tMax.toFixed(2)}`;
+  halfBtn.classList.toggle('active-outline', Math.abs(state.sigma - 0.5) < 0.005);
+}
+
+// Mode switching
+document.getElementById('modeTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (!btn) return;
+  state.mode = btn.dataset.mode;
+  document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b === btn));
+  lineControls.classList.toggle('hidden', state.mode === 'domain');
+  domainControls.classList.toggle('hidden', state.mode !== 'domain');
+  if (state.mode === 'domain') {
+    state.playing = false;
+    updatePlayBtn();
+    hint.textContent = 'Drag anywhere to probe s → ζ(s)';
+  } else if (state.mode === 'curve') {
+    hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
+  } else {
+    hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
+  }
+  resize();
+});
+
+playBtn.addEventListener('click', () => {
+  state.playing = !state.playing;
+  updatePlayBtn();
+});
+halfBtn.addEventListener('click', () => {
+  state.sigma = 0.5;
+  syncSliders();
+  render();
+});
+sigmaSlider.addEventListener('input', () => {
+  state.sigma = parseFloat(sigmaSlider.value);
+  syncSliders();
+  render();
+});
+tSlider.addEventListener('input', () => {
+  state.tMax = parseFloat(tSlider.value);
+  syncSliders();
+  render();
+});
+
+document.getElementById('presetChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-preset]');
+  if (!btn) return;
+  const p = PRESETS[btn.dataset.preset];
+  state.domain = { ...p };
+  state.domainKey = '';
+  document.querySelectorAll('#presetChips button').forEach(b => b.classList.toggle('active-outline', b === btn));
+  render();
+});
+
+// Touch / pointer probe for Domain mode
+let dragging = false;
+function updateProbe(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const fx = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+  const fy = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
+  const { reMin, reMax, imMin, imMax } = state.domain;
+  state.probe = [reMin + fx * (reMax - reMin), imMax - fy * (imMax - imMin)];
+  render();
+}
+canvas.addEventListener('pointerdown', (e) => {
+  if (state.mode !== 'domain') return;
+  dragging = true;
+  canvas.setPointerCapture(e.pointerId);
+  updateProbe(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!dragging || state.mode !== 'domain') return;
+  updateProbe(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointerup', () => { dragging = false; });
+canvas.addEventListener('pointercancel', () => { dragging = false; });
+
+function hsvToRgb(h, s, v) {
+  const i = Math.floor(h * 6);
+  const f = h * 6 - i;
+  const p = v * (1 - s);
+  const q = v * (1 - f * s);
+  const t = v * (1 - (1 - f) * s);
+  let r, g, b;
+  switch (i % 6) {
+    case 0: r = v; g = t; b = p; break;
+    case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break;
+    case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break;
+    default: r = v; g = p; b = q; break;
+  }
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+function fmtSigned(v, d) {
+  return (v >= 0 ? '+' : '') + v.toFixed(d);
+}
+
+function updateReadout() {
+  const s = state.mode === 'domain' ? state.probe : [state.sigma, state.tMax];
+  const z = zeta(s[0], s[1]);
+  const mag = cAbs(z);
+  readout.textContent = `s = ${s[0].toFixed(2)} ${fmtSigned(s[1], 3)}i   |   ζ(s) = ${z[0].toFixed(3)} ${fmtSigned(z[1], 3)}i   (|ζ| = ${mag < 100 ? mag.toFixed(3) : mag.toExponential(1)})`;
+}
+
+function drawSpiral(w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const cx = w * 0.45;
+  const cy = h * 0.5;
+  const scale = Math.min(w, h) / 7.2;
+
+  // Axes
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, cy); ctx.lineTo(w, cy);
+  ctx.moveTo(cx, 0); ctx.lineTo(cx, h);
+  ctx.stroke();
+
+  // Unit circle
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, scale, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Curve
+  const steps = Math.max(2, Math.floor(state.tMax * 30));
+  let prev = null;
+  let last = null;
+  ctx.lineWidth = 2.1;
+  for (let i = 0; i <= steps; i++) {
+    const t = state.tMax * i / steps;
+    const z = zeta(state.sigma, t);
+    if (!Number.isFinite(z[0]) || !Number.isFinite(z[1])) { prev = null; continue; }
+    const x = cx + z[0] * scale;
+    const y = cy - z[1] * scale;
+    if (prev) {
+      const frac = i / steps;
+      const hue = (190 + 135 * frac) % 360;
+      ctx.strokeStyle = `hsl(${hue}, 88%, 62%)`;
+      ctx.beginPath();
+      ctx.moveTo(prev[0], prev[1]);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    prev = [x, y];
+    last = prev;
+  }
+
+  // Origin ring
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Head dot
+  if (last) {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(last[0], last[1], 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function buildDomainBuffer(bw, bh) {
+  const { reMin, reMax, imMin, imMax } = state.domain;
+  const off = document.createElement('canvas');
+  off.width = bw; off.height = bh;
+  const octx = off.getContext('2d');
+  const img = octx.createImageData(bw, bh);
+  const data = img.data;
+  const twoPi = 2 * Math.PI;
+
+  for (let r = 0; r < bh; r++) {
+    const im = imMax - ((r + 0.5) / bh) * (imMax - imMin);
+    for (let c = 0; c < bw; c++) {
+      const re = reMin + ((c + 0.5) / bw) * (reMax - reMin);
+      const z = zeta(re, im);
+      const mag = Math.hypot(z[0], z[1]);
+      const idx = (r * bw + c) * 4;
+      if (!Number.isFinite(mag)) {
+        data[idx] = 255; data[idx+1] = 255; data[idx+2] = 255; data[idx+3] = 255;
+        continue;
+      }
+      let hue = Math.atan2(z[1], z[0]) / twoPi;
+      if (hue < 0) hue += 1;
+      const logMag = Math.log2(mag + 1e-12);
+      const contour = 0.86 + 0.14 * Math.cos(twoPi * logMag);
+      const v = Math.min(Math.max((2 / Math.PI) * Math.atan(mag * 1.1) * contour, 0.02), 1);
+      const sat = Math.min(Math.max(1 - 0.35 * Math.max(0, (mag - 2) / (mag + 2)), 0.35), 1);
+      const [R, G, B] = hsvToRgb(hue, sat, v);
+      data[idx] = R; data[idx+1] = G; data[idx+2] = B; data[idx+3] = 255;
+    }
+  }
+  octx.putImageData(img, 0, 0);
+  return off;
+}
+
+function drawDomain(w, h) {
+  const bw = Math.min(360, Math.max(180, Math.round(w * 0.55)));
+  const bh = Math.min(360, Math.max(180, Math.round(h * 0.55)));
+  const { reMin, reMax, imMin, imMax } = state.domain;
+  const key = `${bw}x${bh}:${reMin},${reMax},${imMin},${imMax}`;
+  if (state.domainKey !== key) {
+    state.domainImage = buildDomainBuffer(bw, bh);
+    state.domainKey = key;
+  }
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(state.domainImage, 0, 0, w, h);
+
+  // Critical line Re(s) = 1/2
+  if (reMin <= 0.5 && reMax >= 0.5) {
+    const xHalf = ((0.5 - reMin) / (reMax - reMin)) * w;
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(xHalf, 0); ctx.lineTo(xHalf, h);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Probe crosshair
+  const px = ((state.probe[0] - reMin) / (reMax - reMin)) * w;
+  const py = ((imMax - state.probe[1]) / (imMax - imMin)) * h;
+  if (px >= 0 && px <= w && py >= 0 && py <= h) {
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py, 7, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
+function drawMagnitude(w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const padL = 36, padR = 16, padT = 20, padB = 30;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const tMax = Math.max(state.tMax, 5);
+  const yMax = 4.0;
+  const zeroY = padT + plotH;
+
+  // Baseline
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY);
+  ctx.stroke();
+
+  // Zero markers
+  ctx.save();
+  ctx.setLineDash([3, 3]);
+  ctx.strokeStyle = 'rgba(250,204,21,0.32)';
+  ctx.fillStyle = 'rgba(250,204,21,0.75)';
+  ctx.font = '10px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  KNOWN_ZEROS.forEach((zt, idx) => {
+    if (zt > tMax) return;
+    const x = padL + (zt / tMax) * plotW;
+    ctx.beginPath();
+    ctx.moveTo(x, padT); ctx.lineTo(x, zeroY);
+    ctx.stroke();
+    ctx.fillText(`ρ${idx + 1}`, x, padT - 5);
+  });
+  ctx.restore();
+
+  const steps = 450;
+  // Re(zeta)
+  ctx.strokeStyle = 'rgba(167,139,250,0.5)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i <= steps; i++) {
+    const t = tMax * i / steps;
+    const z = zeta(state.sigma, t);
+    if (!Number.isFinite(z[0])) continue;
+    const x = padL + (t / tMax) * plotW;
+    const y = zeroY - (Math.min(Math.max(z[0], 0), yMax) / yMax) * plotH;
+    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // |zeta|
+  ctx.strokeStyle = '#38d9f5';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  started = false;
+  for (let i = 0; i <= steps; i++) {
+    const t = tMax * i / steps;
+    const z = zeta(state.sigma, t);
+    const mag = cAbs(z);
+    if (!Number.isFinite(mag)) continue;
+    const x = padL + (t / tMax) * plotW;
+    const y = zeroY - (Math.min(mag, yMax) / yMax) * plotH;
+    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+let cssW = 300, cssH = 300;
+function resize() {
+  const rect = stage.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cssW = rect.width;
+  cssH = rect.height;
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  render();
+}
+
+function render() {
+  updateReadout();
+  if (state.mode === 'curve') drawSpiral(cssW, cssH);
+  else if (state.mode === 'domain') drawDomain(cssW, cssH);
+  else drawMagnitude(cssW, cssH);
+}
+
+function tick() {
+  if (state.playing && state.mode !== 'domain') {
+    state.tMax += 0.12;
+    if (state.tMax > 52) state.tMax = 0;
+    syncSliders();
+    render();
+  }
+  requestAnimationFrame(tick);
+}
+
+window.addEventListener('resize', resize);
+syncSliders();
+resize();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
