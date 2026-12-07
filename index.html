@@ -99,6 +99,10 @@
     flex: 1; accent-color: var(--cyan); height: 26px; margin: 0;
   }
   input[type="range"].purple { accent-color: var(--purple); }
+  .btn.reload {
+    padding: 4px 8px; font-size: 13px; border-radius: 7px;
+    color: var(--muted); background: var(--panel2);
+  }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -107,7 +111,10 @@
   <div class="header">
     <div class="title-row">
       <div class="title">Riemann ζ(s) Visualizer</div>
-      <div class="readout" id="readout">s = 0.50 +35.000i | ζ(s) = ...</div>
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <div class="readout" id="readout">s = 0.50 +35.000i | ζ(s) = ...</div>
+        <button class="btn reload" id="reloadBtn" title="Reload app">↻</button>
+      </div>
     </div>
     <div class="segmented" id="modeTabs">
       <button data-mode="curve" class="active">Spiral</button>
@@ -155,15 +162,28 @@
       <div class="chips" id="primeStyleChips">
         <button class="btn active-outline" data-pstyle="psi">Staircase ψ(x)</button>
         <button class="btn" data-pstyle="spikes">Prime Spikes</button>
+        <button class="btn" data-pstyle="zeroSpikes">Zero Spikes</button>
       </div>
     </div>
-    <div class="slider-row">
-      <span class="slider-label" id="kLabel">K = 15</span>
-      <input type="range" id="kSlider" min="0" max="100" step="1" value="15">
+    <div id="zerosToPrimesSliders">
+      <div class="slider-row">
+        <span class="slider-label" id="kLabel">K = 15</span>
+        <input type="range" id="kSlider" min="0" max="100" step="1" value="15">
+      </div>
+      <div class="slider-row" style="margin-top:9px;">
+        <span class="slider-label" id="xMaxLabel">x ≤ 32</span>
+        <input type="range" class="purple" id="xMaxSlider" min="15" max="60" step="1" value="32">
+      </div>
     </div>
-    <div class="slider-row">
-      <span class="slider-label" id="xMaxLabel">x ≤ 32</span>
-      <input type="range" class="purple" id="xMaxSlider" min="15" max="60" step="1" value="32">
+    <div id="primesToZerosSliders" class="hidden">
+      <div class="slider-row">
+        <span class="slider-label" id="pMaxLabel">P ≤ 100</span>
+        <input type="range" id="pMaxSlider" min="0" max="1000" step="1" value="590">
+      </div>
+      <div class="slider-row" style="margin-top:9px;">
+        <span class="slider-label" id="zeroTMaxLabel">t ≤ 52</span>
+        <input type="range" class="purple" id="zeroTMaxSlider" min="25" max="70" step="1" value="52">
+      </div>
     </div>
   </div>
 </div>
@@ -313,8 +333,16 @@ const state = {
   primeStyle: 'psi',
   zerosK: 15,
   zerosKFloat: 15,
-  xMax: 32
+  xMax: 32,
+  pSliderPos: 590, // log scale 0..1000 -> P in 2..1500
+  pMax: 100,
+  zeroTMax: 52
 };
+
+function posToPMax(pos) {
+  const minL = Math.log(2), maxL = Math.log(1500);
+  return Math.max(2, Math.round(Math.exp(minL + (pos / 1000) * (maxL - minL))));
+}
 
 const PRESETS = {
   strip:  { reMin: -2, reMax: 3, imMin: -2, imMax: 35 },
@@ -342,6 +370,18 @@ const kSlider = document.getElementById('kSlider');
 const xMaxSlider = document.getElementById('xMaxSlider');
 const kLabel = document.getElementById('kLabel');
 const xMaxLabel = document.getElementById('xMaxLabel');
+const zerosToPrimesSliders = document.getElementById('zerosToPrimesSliders');
+const primesToZerosSliders = document.getElementById('primesToZerosSliders');
+const pMaxSlider = document.getElementById('pMaxSlider');
+const zeroTMaxSlider = document.getElementById('zeroTMaxSlider');
+const pMaxLabel = document.getElementById('pMaxLabel');
+const zeroTMaxLabel = document.getElementById('zeroTMaxLabel');
+
+document.getElementById('reloadBtn').addEventListener('click', () => {
+  const url = new URL(location.href);
+  url.searchParams.set('v', Date.now());
+  location.replace(url.toString());
+});
 
 // Populate zero chips
 const zeroChips = document.getElementById('zeroChips');
@@ -375,6 +415,21 @@ function syncSliders() {
   xMaxSlider.value = state.xMax;
   kLabel.textContent = `K = ${state.zerosK}`;
   xMaxLabel.textContent = `x ≤ ${state.xMax}`;
+  state.pMax = posToPMax(state.pSliderPos);
+  pMaxSlider.value = Math.round(state.pSliderPos);
+  zeroTMaxSlider.value = state.zeroTMax;
+  pMaxLabel.textContent = `P ≤ ${state.pMax}`;
+  zeroTMaxLabel.textContent = `t ≤ ${state.zeroTMax}`;
+}
+
+function updatePrimeHint() {
+  if (state.primeStyle === 'psi') {
+    hint.textContent = 'White = true prime-power ψ(x)   Cyan = sum of K zeros';
+  } else if (state.primeStyle === 'spikes') {
+    hint.textContent = 'Cyan spikes = −Σ cos(γₖ ln x)   Gold = primes';
+  } else {
+    hint.textContent = 'Cyan spikes = primes wave sum   Gold = true zeros γₖ';
+  }
 }
 
 // Mode switching
@@ -393,9 +448,7 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
   } else if (state.mode === 'curve') {
     hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
   } else if (state.mode === 'primes') {
-    hint.textContent = state.primeStyle === 'psi'
-      ? 'White = true prime-power ψ(x)   Cyan = sum of K zeros'
-      : 'Cyan spikes = −Σ cos(γₖ ln x)   Gold = primes';
+    updatePrimeHint();
   } else {
     hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
@@ -403,10 +456,15 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
 });
 
 primePlayBtn.addEventListener('click', () => {
-  if (!state.playing && state.zerosK >= 100) {
-    state.zerosK = 0;
-    state.zerosKFloat = 0;
-    syncSliders();
+  if (!state.playing) {
+    if (state.primeStyle === 'zeroSpikes' && state.pSliderPos >= 995) {
+      state.pSliderPos = 0;
+      syncSliders();
+    } else if (state.primeStyle !== 'zeroSpikes' && state.zerosK >= 100) {
+      state.zerosK = 0;
+      state.zerosKFloat = 0;
+      syncSliders();
+    }
   }
   state.playing = !state.playing;
   updatePlayBtn();
@@ -422,14 +480,27 @@ xMaxSlider.addEventListener('input', () => {
   syncSliders();
   render();
 });
+pMaxSlider.addEventListener('input', () => {
+  state.pSliderPos = parseFloat(pMaxSlider.value);
+  syncSliders();
+  render();
+});
+zeroTMaxSlider.addEventListener('input', () => {
+  state.zeroTMax = parseInt(zeroTMaxSlider.value, 10);
+  syncSliders();
+  render();
+});
 document.getElementById('primeStyleChips').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-pstyle]');
   if (!btn) return;
   state.primeStyle = btn.dataset.pstyle;
+  state.playing = false;
+  updatePlayBtn();
   document.querySelectorAll('#primeStyleChips button').forEach(b => b.classList.toggle('active-outline', b === btn));
-  hint.textContent = state.primeStyle === 'psi'
-    ? 'White = true prime-power ψ(x)   Cyan = sum of K zeros'
-    : 'Cyan spikes = −Σ cos(γₖ ln x)   Gold = primes';
+  const isZeroSpikes = state.primeStyle === 'zeroSpikes';
+  zerosToPrimesSliders.classList.toggle('hidden', isZeroSpikes);
+  primesToZerosSliders.classList.toggle('hidden', !isZeroSpikes);
+  updatePrimeHint();
   render();
 });
 
@@ -510,6 +581,11 @@ function fmtSigned(v, d) {
 
 function updateReadout() {
   if (state.mode === 'primes') {
+    if (state.primeStyle === 'zeroSpikes') {
+      const count = ALL_PRIME_POWERS.filter(pp => pp[0] <= state.pMax && pp[3]).length;
+      readout.textContent = `Primes → Zeros  |  ${count} primes (P ≤ ${state.pMax})`;
+      return;
+    }
     const styleLabel = state.primeStyle === 'psi' ? 'Explicit ψ(x)' : 'Prime Resonance';
     const maxGamma = state.zerosK > 0 ? `γ_${state.zerosK} = ${ZEROS_100[state.zerosK - 1].toFixed(2)}` : 'y = x (no zeros yet)';
     readout.textContent = `${styleLabel}  |  K = ${state.zerosK} zeros (${maxGamma})`;
@@ -734,7 +810,7 @@ function getPrimesUpTo(n) {
 }
 
 function getPrimePowerJumps(n) {
-  // Returns array of [value, ln(p)] for all prime powers p^m <= n
+  // Returns array of [value, ln(p), isPrime] for all prime powers p^m <= n
   const primes = getPrimesUpTo(n);
   const jumps = [];
   for (const p of primes) {
@@ -745,8 +821,87 @@ function getPrimePowerJumps(n) {
   return { primes, jumps };
 }
 
+// Precompute prime powers up to 1500: [val, ln(p)/sqrt(val), ln(val), isPrime]
+const ALL_PRIME_POWERS = (() => {
+  const { jumps } = getPrimePowerJumps(1500);
+  return jumps.map(([v, lp, isP]) => [v, lp / Math.sqrt(v), Math.log(v), isP]);
+})();
+
+function drawZeroSpikes(w, h) {
+  const padL = 36, padR = 16, padT = 26, padB = 30;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const tMin = 8.0;
+  const tMax = state.zeroTMax;
+  const P = state.pMax;
+  const toX = (t) => padL + ((t - tMin) / (tMax - tMin)) * plotW;
+
+  // Gold vertical lines at true zeta zeros
+  ctx.save();
+  ctx.setLineDash([3, 4]);
+  ctx.strokeStyle = 'rgba(250,204,21,0.28)';
+  ctx.fillStyle = 'rgba(250,204,21,0.8)';
+  ctx.font = '10px ui-monospace, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ZEROS_100.forEach((g, idx) => {
+    if (g < tMin || g > tMax) return;
+    const x = toX(g);
+    ctx.beginPath();
+    ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
+    ctx.stroke();
+    ctx.fillText(`ρ${idx + 1}`, x, padT - 7);
+  });
+  ctx.restore();
+
+  // Filter active prime powers <= P and precompute Hann taper weights
+  const logP = Math.log(Math.max(P, 2.01));
+  const active = [];
+  for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+    const pp = ALL_PRIME_POWERS[i];
+    if (pp[0] > P) break;
+    const wgt = P <= 3 ? 1.0 : 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.02)));
+    active.push([pp[1] * wgt, pp[2]]);
+  }
+
+  const steps = 650;
+  const vals = new Float64Array(steps + 1);
+  let maxAbs = 1e-6;
+  for (let i = 0; i <= steps; i++) {
+    const t = tMin + ((tMax - tMin) * i) / steps;
+    let s = 0;
+    for (let j = 0; j < active.length; j++) {
+      s -= active[j][0] * Math.cos(t * active[j][1]);
+    }
+    vals[i] = s;
+    if (Math.abs(s) > maxAbs) maxAbs = Math.abs(s);
+  }
+
+  const zeroY = padT + plotH * 0.72;
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY);
+  ctx.stroke();
+
+  const scaleY = (plotH * 0.66) / Math.max(maxAbs, 0.8);
+  ctx.strokeStyle = '#38d9f5';
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const t = tMin + ((tMax - tMin) * i) / steps;
+    const x = toX(t);
+    const y = zeroY - vals[i] * scaleY;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
 function drawPrimes(w, h) {
   ctx.clearRect(0, 0, w, h);
+  if (state.primeStyle === 'zeroSpikes') {
+    drawZeroSpikes(w, h);
+    return;
+  }
   const padL = 36, padR = 16, padT = 24, padB = 30;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
@@ -884,17 +1039,29 @@ function render() {
 function tick() {
   if (state.playing) {
     if (state.mode === 'primes') {
-      state.zerosKFloat += 0.18;
-      if (state.zerosKFloat >= 100) {
-        state.zerosKFloat = 100;
-        state.playing = false;
-        updatePlayBtn();
-      }
-      const nextK = Math.floor(state.zerosKFloat);
-      if (nextK !== state.zerosK) {
-        state.zerosK = nextK;
+      if (state.primeStyle === 'zeroSpikes') {
+        state.pSliderPos += 2.6;
+        if (state.pSliderPos >= 1000) {
+          state.pSliderPos = 1000;
+          state.playing = false;
+          updatePlayBtn();
+        }
+        const prevP = state.pMax;
         syncSliders();
-        render();
+        if (state.pMax !== prevP || !state.playing) render();
+      } else {
+        state.zerosKFloat += 0.18;
+        if (state.zerosKFloat >= 100) {
+          state.zerosKFloat = 100;
+          state.playing = false;
+          updatePlayBtn();
+        }
+        const nextK = Math.floor(state.zerosKFloat);
+        if (nextK !== state.zerosK) {
+          state.zerosK = nextK;
+          syncSliders();
+          render();
+        }
       }
     } else if (state.mode !== 'domain') {
       state.tMax += 0.12;
