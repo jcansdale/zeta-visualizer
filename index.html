@@ -1316,32 +1316,48 @@ function drawFrFT2D(w, h) {
 
   const toX = (u) => padL + ((u - cfg.uMin) / (cfg.uMax - cfg.uMin)) * plotW;
 
-  // Top ticks & labels: Zeta Zeros (gold, at 90 deg)
+  // Top ticks & labels: Zeta Zeros (gold, at 90 deg) — number when it fits, dash otherwise
   ctx.save();
   ctx.font = '10px ui-monospace, Menlo, monospace';
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(250,204,21,0.92)';
+  let lastZeroLabelX = -1e9;
   for (let idx = 0; idx < ZEROS_100.length; idx++) {
     const u = ZEROS_100[idx] / cfg.S;
     if (u < cfg.uMin || u > cfg.uMax) continue;
     const x = toX(u);
     const num = idx + 1;
-    const labeled = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
-    ctx.strokeStyle = labeled ? 'rgba(250,204,21,0.75)' : 'rgba(250,204,21,0.32)';
-    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + (labeled ? 6 : 4)); ctx.stroke();
-    if (labeled) ctx.fillText(`ρ${num}`, x, padT - 7);
+    if (x - lastZeroLabelX >= 28) {
+      ctx.fillStyle = 'rgba(250,204,21,0.95)';
+      ctx.fillText(`ρ${num}`, x, padT - 7);
+      ctx.strokeStyle = 'rgba(250,204,21,0.75)';
+      ctx.beginPath(); ctx.moveTo(x, padT - 4); ctx.lineTo(x, padT); ctx.stroke();
+      lastZeroLabelX = x;
+    } else {
+      ctx.strokeStyle = 'rgba(250,204,21,0.65)';
+      ctx.beginPath(); ctx.moveTo(x, padT - 8); ctx.lineTo(x, padT - 1); ctx.stroke();
+    }
   }
 
-  // Bottom labels: Primes (cyan, at 0 deg)
-  ctx.fillStyle = 'rgba(56,217,245,0.92)';
-  for (const p of FRFT_LABEL_PRIMES) {
-    if (p > state.frftPMax) break;
-    const u = cfg.S * Math.log(p);
+  // Bottom ticks & labels: all Primes <= P (cyan, at 0 deg) — number when it fits, dash otherwise
+  let lastPrimeLabelX = -1e9;
+  for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+    const pp = ALL_PRIME_POWERS[i];
+    if (pp[0] > state.frftPMax) break;
+    if (!pp[3]) continue; // primes only
+    const u = cfg.S * pp[2];
     if (u < cfg.uMin || u > cfg.uMax) continue;
     const x = toX(u);
-    ctx.fillText(String(p), x, padT + plotH + 14);
-    ctx.strokeStyle = 'rgba(56,217,245,0.45)';
-    ctx.beginPath(); ctx.moveTo(x, padT + plotH - 5); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    const minGap = pp[0] >= 100 ? 26 : pp[0] >= 10 ? 20 : 15;
+    if (x - lastPrimeLabelX >= minGap) {
+      ctx.fillStyle = 'rgba(56,217,245,0.95)';
+      ctx.fillText(String(pp[0]), x, padT + plotH + 14);
+      ctx.strokeStyle = 'rgba(56,217,245,0.75)';
+      ctx.beginPath(); ctx.moveTo(x, padT + plotH); ctx.lineTo(x, padT + plotH + 4); ctx.stroke();
+      lastPrimeLabelX = x;
+    } else {
+      ctx.strokeStyle = 'rgba(56,217,245,0.55)';
+      ctx.beginPath(); ctx.moveTo(x, padT + plotH + 2); ctx.lineTo(x, padT + plotH + 9); ctx.stroke();
+    }
   }
 
   // Left axis angle ticks: 0 deg (bottom) -> 90 deg (top)
@@ -1399,47 +1415,64 @@ function drawFrFT(w, h) {
   const frac = state.frftAngle / 90;
   const toX = (u) => padL + ((u - uMin) / (uMax - uMin)) * plotW;
 
-  // Cross-fading Prime vertical markers (strong near 0 deg)
+  // Cross-fading Prime vertical markers (strong near 0 deg) — number when it fits, dash otherwise
   const primeAlpha = Math.pow(c, 3);
   if (primeAlpha > 0.03) {
     ctx.save();
-    ctx.setLineDash([3, 4]);
-    ctx.strokeStyle = `rgba(56,217,245,${(0.32 * primeAlpha).toFixed(3)})`;
-    ctx.fillStyle = `rgba(56,217,245,${(0.85 * primeAlpha).toFixed(3)})`;
     ctx.font = '10px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'center';
-    for (const p of FRFT_LABEL_PRIMES) {
-      if (p > state.frftPMax) break;
-      const u = S * Math.log(p);
+    let lastPX = -1e9;
+    for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+      const pp = ALL_PRIME_POWERS[i];
+      if (pp[0] > state.frftPMax) break;
+      if (!pp[3]) continue;
+      const u = S * pp[2];
       if (u < uMin || u > uMax) continue;
       const x = toX(u);
-      ctx.beginPath();
-      ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
-      ctx.stroke();
-      ctx.fillText(String(p), x, padT - 7);
+      const minGap = pp[0] >= 100 ? 26 : pp[0] >= 10 ? 20 : 15;
+      if (x - lastPX >= minGap) {
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `rgba(56,217,245,${(0.32 * primeAlpha).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        ctx.fillStyle = `rgba(56,217,245,${(0.88 * primeAlpha).toFixed(3)})`;
+        ctx.fillText(String(pp[0]), x, padT - 7);
+        lastPX = x;
+      } else {
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(56,217,245,${(0.55 * primeAlpha).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(x, padT - 8); ctx.lineTo(x, padT - 1); ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  // Cross-fading Zeta Zero vertical markers (strong near 90 deg)
+  // Cross-fading Zeta Zero vertical markers (strong near 90 deg) — number when it fits, dash otherwise
   const zeroAlpha = Math.pow(s, 3);
   if (zeroAlpha > 0.03) {
     ctx.save();
-    ctx.setLineDash([3, 4]);
-    ctx.fillStyle = `rgba(250,204,21,${(0.9 * zeroAlpha).toFixed(3)})`;
     ctx.font = '10px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'center';
+    let lastZX = -1e9;
     for (let idx = 0; idx < ZEROS_100.length; idx++) {
       const u = ZEROS_100[idx] / S;
       if (u < uMin || u > uMax) continue;
       const x = toX(u);
       const num = idx + 1;
-      const labeled = cfg.labelStep === 1 || num === 1 || num % cfg.labelStep === 0;
-      ctx.strokeStyle = `rgba(250,204,21,${((labeled ? 0.36 : 0.16) * zeroAlpha).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
-      ctx.stroke();
-      if (labeled) ctx.fillText(`ρ${num}`, x, padT - 7);
+      if (x - lastZX >= 28) {
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `rgba(250,204,21,${(0.36 * zeroAlpha).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        ctx.fillStyle = `rgba(250,204,21,${(0.92 * zeroAlpha).toFixed(3)})`;
+        ctx.fillText(`ρ${num}`, x, padT - 7);
+        lastZX = x;
+      } else {
+        ctx.setLineDash([3, 4]);
+        ctx.strokeStyle = `rgba(250,204,21,${(0.14 * zeroAlpha).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = `rgba(250,204,21,${(0.65 * zeroAlpha).toFixed(3)})`;
+        ctx.beginPath(); ctx.moveTo(x, padT - 8); ctx.lineTo(x, padT - 1); ctx.stroke();
+      }
     }
     ctx.restore();
   }
