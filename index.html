@@ -136,7 +136,7 @@
       <button class="btn primary" id="sumPlayBtn">▶ Animate</button>
       <div class="chips" id="sumMethodChips">
         <button class="btn active-outline" data-method="eta">η(s) Alt</button>
-        <button class="btn" data-method="direct">Σ n⁻ˢ</button>
+        <button class="btn" data-method="direct">Σ 1/nˢ</button>
         <button class="btn" data-method="em">Euler–Mac</button>
       </div>
       <div class="chips" id="sumPresetChips">
@@ -620,11 +620,11 @@ function syncHash(replace = false) {
 }
 function updateSumHint() {
   if (state.sumMethod === 'eta') {
-    hint.textContent = 'Cyan = +n⁻ˢ   Purple = −n⁻ˢ   Gold = ζ(s) = η(s)/(1−2¹⁻ˢ)';
+    hint.textContent = 'Cyan = +1/nˢ   Purple = −1/nˢ   Gold = ζ(s) = η(s)/(1−2¹⁻ˢ)';
   } else if (state.sumMethod === 'em') {
-    hint.textContent = 'Cyan = Σ n⁻ˢ   Orange dashed = Euler–Maclaurin tail → ζ(s)';
+    hint.textContent = 'Cyan = Σ 1/nˢ   Orange dashed = Euler–Maclaurin tail → ζ(s)';
   } else {
-    hint.textContent = 'Each arrow = n⁻ˢ (length n⁻ᵟ, angle −t·ln n)   Gold = ζ(s)';
+    hint.textContent = 'Each arrow = 1/nˢ   Gold = ζ(s)';
   }
 }
 function applyMode(mode, { updateHash = true } = {}) {
@@ -1109,7 +1109,7 @@ function updateReadout() {
     const mag = cAbs(z);
     const mName = state.sumMethod === 'eta' ? 'η(s) alternating'
                 : state.sumMethod === 'em' ? 'Euler–Maclaurin'
-                : 'Σ n⁻ˢ direct';
+                : 'Σ 1/nˢ direct';
     readout.textContent = `${mName} (N=${state.sumN})  |  s = ${re.toFixed(2)} ${fmtSigned(im, 3)}i  |  ζ(s) = ${z[0].toFixed(3)} ${fmtSigned(z[1], 3)}i (|ζ|=${mag.toFixed(3)})`;
     return;
   }
@@ -1295,7 +1295,7 @@ function drawSum(w, h) {
       ctx.fillStyle = col;
       ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
       ctx.textAlign = 'center';
-      const lbl = n === 1 ? '1' : `${isEta ? (n % 2 === 1 ? '+' : '−') : '+'}${n}⁻ˢ`;
+      const lbl = n === 1 ? '1' : `${isEta ? (n % 2 === 1 ? '+' : '−') : '+'}1/${n}ˢ`;
       ctx.fillText(lbl, mx + nx * 11, my + ny * 11 + 3);
     }
   }
