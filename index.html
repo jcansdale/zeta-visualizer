@@ -1211,12 +1211,19 @@ const FRFT_RANGES = {
 };
 
 function getFrFTActivePrimes(P, S) {
-  const logP = Math.log(Math.max(P, 2.01));
-  const active = [];
+  let count = 0;
   for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+    if (ALL_PRIME_POWERS[i][0] > P) break;
+    count++;
+  }
+  const active = [];
+  if (count === 0) return active;
+  const maxLogP = ALL_PRIME_POWERS[count - 1][2];
+  const taper = Math.max(0, Math.min(1, (count - 4) / 12));
+  for (let i = 0; i < count; i++) {
     const pp = ALL_PRIME_POWERS[i];
-    if (pp[0] > P) break;
-    const wgt = P <= 5 ? 1.0 : 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.08)));
+    const hann = 0.5 * (1 + Math.cos(Math.PI * pp[2] / (maxLogP * 1.08)));
+    const wgt = 1 - taper * (1 - hann);
     active.push([pp[1] * wgt, S * pp[2]]);
   }
   return active;
