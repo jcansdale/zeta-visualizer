@@ -192,6 +192,7 @@
     <div class="row">
       <button class="btn primary" id="frftPlayBtn">▶ Animate</button>
       <button class="btn" id="frft2dBtn">2D Map</button>
+      <button class="btn" id="frftPhaseBtn">Phase</button>
       <div class="chips" id="frftAngleChips">
         <button class="btn active-outline" data-angle="0">0° Primes</button>
         <button class="btn" data-angle="30">30°</button>
@@ -363,6 +364,7 @@ const state = {
   frftAngle: 0,
   frftPMax: 300,
   frft2D: false,
+  frftPhase: false,
   frft2DImage: null,
   frft2DKey: ''
 };
@@ -407,6 +409,7 @@ const zeroTMaxLabel = document.getElementById('zeroTMaxLabel');
 const frftControls = document.getElementById('frftControls');
 const frftPlayBtn = document.getElementById('frftPlayBtn');
 const frft2dBtn = document.getElementById('frft2dBtn');
+const frftPhaseBtn = document.getElementById('frftPhaseBtn');
 const frftAngleSlider = document.getElementById('frftAngleSlider');
 const frftPMaxSlider = document.getElementById('frftPMaxSlider');
 const frftAngleLabel = document.getElementById('frftAngleLabel');
@@ -461,6 +464,7 @@ function syncSliders() {
   frftAngleLabel.textContent = `θ = ${state.frftAngle.toFixed(1)}°`;
   frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
   frft2dBtn.classList.toggle('active-outline', state.frft2D);
+  frftPhaseBtn.classList.toggle('active-outline', state.frftPhase);
   document.querySelectorAll('#frftAngleChips button').forEach(b => {
     const a = parseFloat(b.dataset.angle);
     b.classList.toggle('active-outline', Math.abs(state.frftAngle - a) < 0.6);
@@ -468,9 +472,15 @@ function syncSliders() {
 }
 
 function updateFrftHint() {
-  hint.textContent = state.frft2D
-    ? 'Bottom = 0° Primes   Top = 90° Zeros   Drag vertically to scrub θ'
-    : '0° = Primes (ln x)   →   90° = Zeta Zeros (t)   Purple = Re';
+  if (state.frft2D) {
+    hint.textContent = state.frftPhase
+      ? 'Hue = complex phase arg(F_θ)   Brightness = |F_θ|   Drag vertically'
+      : 'Bottom = 0° Primes   Top = 90° Zeros   Drag vertically to scrub θ';
+  } else {
+    hint.textContent = state.frftPhase
+      ? 'Curve hue = complex phase arg(F_θ)   Purple = Re'
+      : '0° = Primes (ln x)   →   90° = Zeta Zeros (t)   Purple = Re';
+  }
 }
 
 function updatePrimeHint() {
@@ -554,6 +564,12 @@ frftPlayBtn.addEventListener('click', () => {
 });
 frft2dBtn.addEventListener('click', () => {
   state.frft2D = !state.frft2D;
+  updateFrftHint();
+  syncSliders();
+  render();
+});
+frftPhaseBtn.addEventListener('click', () => {
+  state.frftPhase = !state.frftPhase;
   updateFrftHint();
   syncSliders();
   render();
@@ -1139,7 +1155,7 @@ function getFrFTActivePrimes(P) {
   return active;
 }
 
-function evalFrFTRow(alpha, active, steps, magsOut, resOut) {
+function evalFrFTRow(alpha, active, steps, magsOut, resOut, phasesOut) {
   const sigma = FRFT_SIGMA;
   const sig2 = sigma * sigma;
   const c = Math.cos(alpha);
@@ -1195,12 +1211,13 @@ function evalFrFTRow(alpha, active, steps, magsOut, resOut) {
     const mag = Math.hypot(outR, outI);
     magsOut[i] = mag;
     if (resOut) resOut[i] = outR;
+    if (phasesOut) phasesOut[i] = Math.atan2(outI, outR);
     if (mag > maxMag) maxMag = mag;
   }
   return maxMag;
 }
 
-function buildFrFT2DBuffer(bw, bh, P) {
+function buildFrFT2DBuffer(bw, bh, P, usePhase) {
   const off = document.createElement('canvas');
   off.width = bw; off.height = bh;
   const octx = off.getContext('2d');
@@ -1208,28 +1225,37 @@ function buildFrFT2DBuffer(bw, bh, P) {
   const data = img.data;
   const active = getFrFTActivePrimes(P);
   const rowMags = new Float64Array(bw);
+  const rowPhases = usePhase ? new Float64Array(bw) : null;
+  const twoPi = 2 * Math.PI;
 
   for (let r = 0; r < bh; r++) {
     // Top row r=0 is 90 deg (Zeta Zeros), bottom row r=bh-1 is 0 deg (Primes)
     const frac = 1 - r / (bh - 1);
     const alpha = frac * (Math.PI / 2);
-    const rowMax = evalFrFTRow(alpha, active, bw - 1, rowMags, null);
+    const rowMax = evalFrFTRow(alpha, active, bw - 1, rowMags, null, rowPhases);
     const norm = Math.max(rowMax, 0.15);
 
-    // Hue shifts from cyan (190) at 0 deg -> violet (270) at 45 deg -> gold (46) at 90 deg
+    // Angle-based hue: cyan (190) at 0 deg -> violet (275) at 45 deg -> gold (46) at 90 deg
     const hueDeg = frac < 0.5
       ? 190 + (275 - 190) * (frac * 2)
       : 275 + (46 - 275 + 360) * ((frac - 0.5) * 2);
-    const baseHue = (((hueDeg % 360) + 360) % 360) / 360;
+    const angleHue = (((hueDeg % 360) + 360) % 360) / 360;
 
     for (let c = 0; c < bw; c++) {
       // Gamma-boosted contrast so interference filaments and peaks both shine
       const t = Math.min(Math.max(rowMags[c] / norm, 0), 1);
       const v = Math.pow(t, 0.72);
-      // Slight hue warmth shift on brightest peaks + desaturate to near-white at peak
-      const sat = t > 0.78 ? Math.max(0.15, 0.92 - (t - 0.78) * 3.4) : 0.92;
+      let hue = angleHue;
+      let sat;
+      if (usePhase) {
+        hue = rowPhases[c] / twoPi;
+        if (hue < 0) hue += 1;
+        sat = t > 0.86 ? Math.max(0.28, 0.95 - (t - 0.86) * 4.8) : 0.95;
+      } else {
+        sat = t > 0.78 ? Math.max(0.15, 0.92 - (t - 0.78) * 3.4) : 0.92;
+      }
       const val = 0.04 + 0.96 * v;
-      const [R, G, B] = hsvToRgb(baseHue, sat, val);
+      const [R, G, B] = hsvToRgb(hue, sat, val);
       const idx = (r * bw + c) * 4;
       data[idx] = R; data[idx + 1] = G; data[idx + 2] = B; data[idx + 3] = 255;
     }
@@ -1244,9 +1270,9 @@ function drawFrFT2D(w, h) {
   const plotH = h - padT - padB;
   const bw = Math.min(320, Math.max(180, Math.round(plotW * 0.5)));
   const bh = Math.min(180, Math.max(110, Math.round(plotH * 0.45)));
-  const key = `${bw}x${bh}:${state.frftPMax}`;
+  const key = `${bw}x${bh}:${state.frftPMax}:${state.frftPhase ? 'P' : 'A'}`;
   if (state.frft2DKey !== key) {
-    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax);
+    state.frft2DImage = buildFrFT2DBuffer(bw, bh, state.frftPMax, state.frftPhase);
     state.frft2DKey = key;
   }
 
@@ -1388,7 +1414,8 @@ function drawFrFT(w, h) {
   const steps = 520;
   const mags = new Float64Array(steps + 1);
   const res = new Float64Array(steps + 1);
-  const maxMag = evalFrFTRow(alpha, active, steps, mags, res);
+  const phases = state.frftPhase ? new Float64Array(steps + 1) : null;
+  const maxMag = evalFrFTRow(alpha, active, steps, mags, res, phases);
 
   const baseY = padT + plotH * 0.84;
   ctx.strokeStyle = 'rgba(255,255,255,0.25)';
@@ -1431,16 +1458,34 @@ function drawFrFT(w, h) {
   ctx.fill();
 
   // Bright magnitude envelope |F_theta|
-  ctx.strokeStyle = strokeColor;
   ctx.lineWidth = 2.1;
-  ctx.beginPath();
-  for (let i = 0; i <= steps; i++) {
-    const u = uMin + ((uMax - uMin) * i) / steps;
-    const x = toX(u);
-    const y = baseY - mags[i] * scaleY;
-    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  if (state.frftPhase) {
+    let prevX = toX(uMin);
+    let prevY = baseY - mags[0] * scaleY;
+    for (let i = 1; i <= steps; i++) {
+      const u = uMin + ((uMax - uMin) * i) / steps;
+      const x = toX(u);
+      const y = baseY - mags[i] * scaleY;
+      let pDeg = (phases[i] * 180) / Math.PI;
+      if (pDeg < 0) pDeg += 360;
+      ctx.strokeStyle = `hsl(${pDeg.toFixed(0)}, 92%, 62%)`;
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      prevX = x; prevY = y;
+    }
+  } else {
+    ctx.strokeStyle = strokeColor;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const u = uMin + ((uMax - uMin) * i) / steps;
+      const x = toX(u);
+      const y = baseY - mags[i] * scaleY;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
 
   // Mini phase-space rotation dial (top-right)
   const dialR = 24;
