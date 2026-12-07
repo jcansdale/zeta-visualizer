@@ -42,13 +42,13 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .segmented {
-    display: grid; grid-template-columns: repeat(4, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--panel2); border-radius: 10px; padding: 3px;
     border: 1px solid var(--border);
   }
   .segmented button {
     border: none; background: transparent; color: var(--muted);
-    font-size: 13.5px; font-weight: 600; padding: 7px 6px; border-radius: 7px;
+    font-size: 13px; font-weight: 600; padding: 7px 4px; border-radius: 7px;
     cursor: pointer; transition: background 0.15s, color 0.15s;
   }
   .segmented button.active { background: #2c2c36; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
@@ -121,6 +121,7 @@
       <button data-mode="domain">Domain</button>
       <button data-mode="magnitude">|ζ(s)|</button>
       <button data-mode="primes">Primes</button>
+      <button data-mode="frft">FrFT</button>
     </div>
   </div>
 
@@ -184,6 +185,27 @@
         <span class="slider-label" id="zeroTMaxLabel">t ≤ 52</span>
         <input type="range" class="purple" id="zeroTMaxSlider" min="25" max="70" step="1" value="52">
       </div>
+    </div>
+  </div>
+
+  <div class="controls hidden" id="frftControls">
+    <div class="row">
+      <button class="btn primary" id="frftPlayBtn">▶ Animate</button>
+      <div class="chips" id="frftAngleChips">
+        <button class="btn active-outline" data-angle="0">0° Primes</button>
+        <button class="btn" data-angle="30">30°</button>
+        <button class="btn" data-angle="45">45°</button>
+        <button class="btn" data-angle="60">60°</button>
+        <button class="btn" data-angle="90">90° Zeros</button>
+      </div>
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="frftAngleLabel">θ = 0.0°</span>
+      <input type="range" id="frftAngleSlider" min="0" max="90" step="0.2" value="0">
+    </div>
+    <div class="slider-row">
+      <span class="slider-label" id="frftPMaxLabel">P ≤ 300</span>
+      <input type="range" class="purple" id="frftPMaxSlider" min="30" max="600" step="10" value="300">
     </div>
   </div>
 </div>
@@ -336,7 +358,9 @@ const state = {
   xMax: 32,
   pSliderPos: 590, // log scale 0..1000 -> P in 2..1500
   pMax: 100,
-  zeroTMax: 52
+  zeroTMax: 52,
+  frftAngle: 0,
+  frftPMax: 300
 };
 
 function posToPMax(pos) {
@@ -376,6 +400,12 @@ const pMaxSlider = document.getElementById('pMaxSlider');
 const zeroTMaxSlider = document.getElementById('zeroTMaxSlider');
 const pMaxLabel = document.getElementById('pMaxLabel');
 const zeroTMaxLabel = document.getElementById('zeroTMaxLabel');
+const frftControls = document.getElementById('frftControls');
+const frftPlayBtn = document.getElementById('frftPlayBtn');
+const frftAngleSlider = document.getElementById('frftAngleSlider');
+const frftPMaxSlider = document.getElementById('frftPMaxSlider');
+const frftAngleLabel = document.getElementById('frftAngleLabel');
+const frftPMaxLabel = document.getElementById('frftPMaxLabel');
 
 document.getElementById('reloadBtn').addEventListener('click', () => {
   const url = new URL(location.href);
@@ -404,6 +434,7 @@ function updatePlayBtn() {
   const label = state.playing ? '❚❚ Pause' : '▶ Animate';
   playBtn.textContent = label;
   primePlayBtn.textContent = label;
+  frftPlayBtn.textContent = label;
 }
 function syncSliders() {
   sigmaSlider.value = state.sigma;
@@ -420,6 +451,14 @@ function syncSliders() {
   zeroTMaxSlider.value = state.zeroTMax;
   pMaxLabel.textContent = `P ≤ ${state.pMax}`;
   zeroTMaxLabel.textContent = `t ≤ ${state.zeroTMax}`;
+  frftAngleSlider.value = state.frftAngle;
+  frftPMaxSlider.value = state.frftPMax;
+  frftAngleLabel.textContent = `θ = ${state.frftAngle.toFixed(1)}°`;
+  frftPMaxLabel.textContent = `P ≤ ${state.frftPMax}`;
+  document.querySelectorAll('#frftAngleChips button').forEach(b => {
+    const a = parseFloat(b.dataset.angle);
+    b.classList.toggle('active-outline', Math.abs(state.frftAngle - a) < 0.6);
+  });
 }
 
 function updatePrimeHint() {
@@ -440,15 +479,18 @@ document.getElementById('modeTabs').addEventListener('click', (e) => {
   state.playing = false;
   updatePlayBtn();
   document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b === btn));
-  lineControls.classList.toggle('hidden', state.mode === 'domain' || state.mode === 'primes');
+  lineControls.classList.toggle('hidden', state.mode === 'domain' || state.mode === 'primes' || state.mode === 'frft');
   domainControls.classList.toggle('hidden', state.mode !== 'domain');
   primesControls.classList.toggle('hidden', state.mode !== 'primes');
+  frftControls.classList.toggle('hidden', state.mode !== 'frft');
   if (state.mode === 'domain') {
     hint.textContent = 'Drag anywhere to probe s → ζ(s)';
   } else if (state.mode === 'curve') {
     hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
   } else if (state.mode === 'primes') {
     updatePrimeHint();
+  } else if (state.mode === 'frft') {
+    hint.textContent = '0° = Primes (ln x)   →   90° = Zeta Zeros (t)   Purple = Re';
   } else {
     hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
@@ -487,6 +529,33 @@ pMaxSlider.addEventListener('input', () => {
 });
 zeroTMaxSlider.addEventListener('input', () => {
   state.zeroTMax = parseInt(zeroTMaxSlider.value, 10);
+  syncSliders();
+  render();
+});
+frftPlayBtn.addEventListener('click', () => {
+  if (!state.playing && state.frftAngle >= 89.8) {
+    state.frftAngle = 0;
+    syncSliders();
+  }
+  state.playing = !state.playing;
+  updatePlayBtn();
+});
+frftAngleSlider.addEventListener('input', () => {
+  state.frftAngle = parseFloat(frftAngleSlider.value);
+  syncSliders();
+  render();
+});
+frftPMaxSlider.addEventListener('input', () => {
+  state.frftPMax = parseInt(frftPMaxSlider.value, 10);
+  syncSliders();
+  render();
+});
+document.getElementById('frftAngleChips').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-angle]');
+  if (!btn) return;
+  state.playing = false;
+  updatePlayBtn();
+  state.frftAngle = parseFloat(btn.dataset.angle);
   syncSliders();
   render();
 });
@@ -580,6 +649,12 @@ function fmtSigned(v, d) {
 }
 
 function updateReadout() {
+  if (state.mode === 'frft') {
+    const a = state.frftAngle;
+    const domainName = a < 2 ? 'Primes domain' : a > 88 ? 'Zeta zeros domain' : 'Phase-space rotation';
+    readout.textContent = `FrFT θ = ${a.toFixed(1)}°  |  ${domainName}  (P ≤ ${state.frftPMax})`;
+    return;
+  }
   if (state.mode === 'primes') {
     if (state.primeStyle === 'zeroSpikes') {
       const count = ALL_PRIME_POWERS.filter(pp => pp[0] <= state.pMax && pp[3]).length;
@@ -1016,6 +1091,237 @@ function drawPrimes(w, h) {
   }
 }
 
+const FRFT_LABEL_PRIMES = [2, 3, 5, 7, 11, 13, 19, 29, 43, 67, 101, 151, 227, 347, 521];
+
+function drawFrFT(w, h) {
+  ctx.clearRect(0, 0, w, h);
+  const padL = 32, padR = 16, padT = 26, padB = 30;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const uMin = 0.8;
+  const uMax = 17.6;
+  const S = 3.0;
+  const sigma = 0.065;
+  const sig2 = sigma * sigma;
+  const alpha = (state.frftAngle * Math.PI) / 180;
+  const c = Math.cos(alpha);
+  const s = Math.sin(alpha);
+  const frac = state.frftAngle / 90;
+  const toX = (u) => padL + ((u - uMin) / (uMax - uMin)) * plotW;
+
+  // Cross-fading Prime vertical markers (strong near 0 deg)
+  const primeAlpha = Math.pow(c, 3);
+  if (primeAlpha > 0.03) {
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = `rgba(56,217,245,${(0.32 * primeAlpha).toFixed(3)})`;
+    ctx.fillStyle = `rgba(56,217,245,${(0.85 * primeAlpha).toFixed(3)})`;
+    ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    for (const p of FRFT_LABEL_PRIMES) {
+      if (p > state.frftPMax) break;
+      const u = S * Math.log(p);
+      if (u < uMin || u > uMax) continue;
+      const x = toX(u);
+      ctx.beginPath();
+      ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.fillText(String(p), x, padT + plotH + 14);
+    }
+    ctx.restore();
+  }
+
+  // Cross-fading Zeta Zero vertical markers (strong near 90 deg)
+  const zeroAlpha = Math.pow(s, 3);
+  if (zeroAlpha > 0.03) {
+    ctx.save();
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = `rgba(250,204,21,${(0.36 * zeroAlpha).toFixed(3)})`;
+    ctx.fillStyle = `rgba(250,204,21,${(0.9 * zeroAlpha).toFixed(3)})`;
+    ctx.font = '10px ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'center';
+    for (let idx = 0; idx < 11; idx++) {
+      const u = ZEROS_100[idx] / S;
+      if (u < uMin || u > uMax) continue;
+      const x = toX(u);
+      ctx.beginPath();
+      ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH);
+      ctx.stroke();
+      ctx.fillText(`ρ${idx + 1}`, x, padT - 7);
+    }
+    ctx.restore();
+  }
+
+  // Active prime powers <= frftPMax with Hann taper
+  const P = state.frftPMax;
+  const logP = Math.log(Math.max(P, 2.01));
+  const active = [];
+  for (let i = 0; i < ALL_PRIME_POWERS.length; i++) {
+    const pp = ALL_PRIME_POWERS[i];
+    if (pp[0] > P) break;
+    const wgt = 0.5 * (1 + Math.cos(Math.PI * pp[2] / (logP * 1.02)));
+    active.push([pp[1] * wgt, S * pp[2]]);
+  }
+
+  // Exact singularity-free FrFT of Gaussian-broadened symmetric prime-power comb
+  const dr = sig2 * c;
+  const di = s;
+  const d2 = dr * dr + di * di;
+  const inv2Dr = dr / (2 * d2);
+  const inv2Di = -di / (2 * d2);
+
+  // pref = sigma * sqrt((c + i s) / (sig2 * c + i s))
+  const qr = (c * dr + s * di) / d2;
+  const qi = (s * dr - c * di) / d2;
+  const qMag = Math.hypot(qr, qi);
+  const qAng = Math.atan2(qi, qr);
+  const prefR = sigma * Math.sqrt(qMag) * Math.cos(qAng * 0.5);
+  const prefI = sigma * Math.sqrt(qMag) * Math.sin(qAng * 0.5);
+
+  const steps = 520;
+  const mags = new Float64Array(steps + 1);
+  const res = new Float64Array(steps + 1);
+  let maxMag = 1e-6;
+
+  for (let i = 0; i <= steps; i++) {
+    const u = uMin + ((uMax - uMin) * i) / steps;
+    const u2 = u * u;
+    const numI = -s * sig2 * u2;
+    let sumR = 0, sumI = 0;
+
+    for (let j = 0; j < active.length; j++) {
+      const cn = active[j][0];
+      const x0 = active[j][1];
+      const baseR = -c * (x0 * x0 + u2);
+      const twoUX = 2 * u * x0;
+
+      // +x0 spike
+      const nr1 = baseR + twoUX;
+      const er1 = nr1 * inv2Dr - numI * inv2Di;
+      if (er1 > -28) {
+        const ei1 = nr1 * inv2Di + numI * inv2Dr;
+        const m1 = cn * Math.exp(er1);
+        sumR += m1 * Math.cos(ei1);
+        sumI += m1 * Math.sin(ei1);
+      }
+
+      // -x0 spike
+      const nr2 = baseR - twoUX;
+      const er2 = nr2 * inv2Dr - numI * inv2Di;
+      if (er2 > -28) {
+        const ei2 = nr2 * inv2Di + numI * inv2Dr;
+        const m2 = cn * Math.exp(er2);
+        sumR += m2 * Math.cos(ei2);
+        sumI += m2 * Math.sin(ei2);
+      }
+    }
+
+    const outR = prefR * sumR - prefI * sumI;
+    const outI = prefR * sumI + prefI * sumR;
+    const mag = Math.hypot(outR, outI);
+    mags[i] = mag;
+    res[i] = outR;
+    if (mag > maxMag) maxMag = mag;
+  }
+
+  const baseY = padT + plotH * 0.84;
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(padL, baseY); ctx.lineTo(padL + plotW, baseY);
+  ctx.stroke();
+
+  const scaleY = (plotH * 0.78) / Math.max(maxMag, 0.25);
+
+  // Smooth color transition: cyan (0 deg) -> violet (45 deg) -> gold (90 deg)
+  const hue = frac < 0.5
+    ? 190 + (260 - 190) * (frac * 2)
+    : 260 + (48 - 260 + 360) * ((frac - 0.5) * 2);
+  const strokeColor = `hsl(${((hue % 360) + 360) % 360}, 90%, 62%)`;
+  const fillColor = `hsla(${((hue % 360) + 360) % 360}, 90%, 62%, 0.14)`;
+
+  // Subtle Re(F_theta) oscillation wave underneath
+  ctx.strokeStyle = 'rgba(167,139,250,0.42)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const u = uMin + ((uMax - uMin) * i) / steps;
+    const x = toX(u);
+    const y = baseY - res[i] * scaleY * 0.55;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Translucent fill under |F_theta|
+  ctx.fillStyle = fillColor;
+  ctx.beginPath();
+  ctx.moveTo(toX(uMin), baseY);
+  for (let i = 0; i <= steps; i++) {
+    const u = uMin + ((uMax - uMin) * i) / steps;
+    ctx.lineTo(toX(u), baseY - mags[i] * scaleY);
+  }
+  ctx.lineTo(toX(uMax), baseY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bright magnitude envelope |F_theta|
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const u = uMin + ((uMax - uMin) * i) / steps;
+    const x = toX(u);
+    const y = baseY - mags[i] * scaleY;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Mini phase-space rotation dial (top-right)
+  const dialR = 24;
+  const dcx = w - padR - dialR - 10;
+  const dcy = padT + dialR + 8;
+  ctx.save();
+  ctx.fillStyle = 'rgba(20,20,24,0.78)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(dcx, dcy, dialR + 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Axes: Primes (horizontal) & Zeros (vertical)
+  ctx.strokeStyle = 'rgba(56,217,245,0.5)';
+  ctx.beginPath(); ctx.moveTo(dcx, dcy); ctx.lineTo(dcx + dialR - 3, dcy); ctx.stroke();
+  ctx.strokeStyle = 'rgba(250,204,21,0.5)';
+  ctx.beginPath(); ctx.moveTo(dcx, dcy); ctx.lineTo(dcx, dcy - dialR + 3); ctx.stroke();
+
+  // Filled angle wedge
+  ctx.fillStyle = fillColor;
+  ctx.beginPath();
+  ctx.moveTo(dcx, dcy);
+  ctx.arc(dcx, dcy, dialR - 5, 0, -alpha, true);
+  ctx.closePath();
+  ctx.fill();
+
+  // Rotating needle
+  const nx = dcx + (dialR - 3) * c;
+  const ny = dcy - (dialR - 3) * s;
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(dcx, dcy); ctx.lineTo(nx, ny); ctx.stroke();
+  ctx.fillStyle = strokeColor;
+  ctx.beginPath(); ctx.arc(nx, ny, 3, 0, Math.PI * 2); ctx.fill();
+
+  ctx.font = '9px ui-monospace, Menlo, monospace';
+  ctx.fillStyle = '#38d9f5'; ctx.textAlign = 'left';
+  ctx.fillText('P', dcx + dialR - 1, dcy + 3);
+  ctx.fillStyle = '#facc15'; ctx.textAlign = 'center';
+  ctx.fillText('ζ', dcx, dcy - dialR + 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.fillText(`${state.frftAngle.toFixed(0)}°`, dcx - 10, dcy + 14);
+  ctx.restore();
+}
+
 let cssW = 300, cssH = 300;
 function resize() {
   const rect = stage.getBoundingClientRect();
@@ -1033,12 +1339,22 @@ function render() {
   if (state.mode === 'curve') drawSpiral(cssW, cssH);
   else if (state.mode === 'domain') drawDomain(cssW, cssH);
   else if (state.mode === 'primes') drawPrimes(cssW, cssH);
+  else if (state.mode === 'frft') drawFrFT(cssW, cssH);
   else drawMagnitude(cssW, cssH);
 }
 
 function tick() {
   if (state.playing) {
-    if (state.mode === 'primes') {
+    if (state.mode === 'frft') {
+      state.frftAngle += 0.25;
+      if (state.frftAngle >= 90) {
+        state.frftAngle = 90;
+        state.playing = false;
+        updatePlayBtn();
+      }
+      syncSliders();
+      render();
+    } else if (state.mode === 'primes') {
       if (state.primeStyle === 'zeroSpikes') {
         state.pSliderPos += 2.6;
         if (state.pSliderPos >= 1000) {
