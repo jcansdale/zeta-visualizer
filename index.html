@@ -511,31 +511,69 @@ function updatePrimeHint() {
   }
 }
 
-// Mode switching
-document.getElementById('modeTabs').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-mode]');
-  if (!btn) return;
-  state.mode = btn.dataset.mode;
+// Mode switching & URL hash routing
+const HASH_TO_MODE = {
+  spiral: 'curve', curve: 'curve',
+  domain: 'domain',
+  magnitude: 'magnitude', abs: 'magnitude', zeta: 'magnitude',
+  primes: 'primes',
+  frft: 'frft',
+};
+function currentRouteHash() {
+  if (state.mode === 'curve') return '#spiral';
+  if (state.mode === 'frft') return state.frft2D ? '#frft/2d' : '#frft';
+  return '#' + state.mode;
+}
+function syncHash(replace = false) {
+  const target = currentRouteHash();
+  if (location.hash === target) return;
+  if (replace) {
+    history.replaceState(null, '', location.pathname + location.search + target);
+  } else {
+    location.hash = target;
+  }
+}
+function applyMode(mode, { updateHash = true } = {}) {
+  state.mode = mode;
   state.playing = false;
   updatePlayBtn();
-  document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b === btn));
-  lineControls.classList.toggle('hidden', state.mode === 'domain' || state.mode === 'primes' || state.mode === 'frft');
-  domainControls.classList.toggle('hidden', state.mode !== 'domain');
-  primesControls.classList.toggle('hidden', state.mode !== 'primes');
-  frftControls.classList.toggle('hidden', state.mode !== 'frft');
-  if (state.mode === 'domain') {
+  document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  lineControls.classList.toggle('hidden', mode === 'domain' || mode === 'primes' || mode === 'frft');
+  domainControls.classList.toggle('hidden', mode !== 'domain');
+  primesControls.classList.toggle('hidden', mode !== 'primes');
+  frftControls.classList.toggle('hidden', mode !== 'frft');
+  if (mode === 'domain') {
     hint.textContent = 'Drag anywhere to probe s → ζ(s)';
-  } else if (state.mode === 'curve') {
+  } else if (mode === 'curve') {
     hint.textContent = 'Origin (yellow ring) = zeros of ζ(s)';
-  } else if (state.mode === 'primes') {
+  } else if (mode === 'primes') {
     updatePrimeHint();
-  } else if (state.mode === 'frft') {
+  } else if (mode === 'frft') {
     updateFrftHint();
   } else {
     hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
+  if (updateHash) syncHash();
+  syncSliders();
   resize();
+}
+function applyHashRoute() {
+  const raw = location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+  const [tabSlug, subSlug] = raw.split('/');
+  const qTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
+  const mode = HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab] || 'curve';
+  if (mode === 'frft' && subSlug !== undefined) {
+    state.frft2D = (subSlug === '2d');
+  }
+  applyMode(mode, { updateHash: false });
+}
+
+document.getElementById('modeTabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-mode]');
+  if (!btn) return;
+  applyMode(btn.dataset.mode);
 });
+window.addEventListener('hashchange', applyHashRoute);
 
 primePlayBtn.addEventListener('click', () => {
   if (!state.playing) {
@@ -582,6 +620,7 @@ frftPlayBtn.addEventListener('click', () => {
 });
 frft2dBtn.addEventListener('click', () => {
   state.frft2D = !state.frft2D;
+  syncHash(true);
   updateFrftHint();
   syncSliders();
   render();
@@ -1634,8 +1673,7 @@ function tick() {
 }
 
 window.addEventListener('resize', resize);
-syncSliders();
-resize();
+applyHashRoute();
 requestAnimationFrame(tick);
 </script>
 </body>
