@@ -492,8 +492,8 @@ function syncSliders() {
 function updateFrftHint() {
   if (state.frft2D) {
     hint.textContent = state.frftPhase
-      ? 'Hue = complex phase arg(F_θ)   Brightness = |F_θ|   Drag vertically'
-      : 'Bottom = 0° Primes   Top = 90° Zeros   Drag vertically to scrub θ';
+      ? 'Hue = complex phase arg(F_θ)   Brightness = |F_θ|'
+      : 'Bottom = 0° Primes   Top = 90° Zeros';
   } else {
     hint.textContent = state.frftPhase
       ? 'Curve hue = complex phase arg(F_θ)   Purple = Re'
@@ -1363,32 +1363,6 @@ function drawFrFT2D(w, h) {
     const y = padT + (1 - deg / 90) * plotH;
     ctx.fillText(`${deg}°`, padL - 5, y + 3);
   }
-
-  // Live horizontal slice line at current state.frftAngle
-  const sliceY = padT + (1 - state.frftAngle / 90) * plotH;
-  ctx.setLineDash([5, 4]);
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.moveTo(padL, sliceY); ctx.lineTo(padL + plotW, sliceY);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Slice angle badge
-  const badgeText = `θ = ${state.frftAngle.toFixed(1)}°`;
-  const bwBadge = 64, bhBadge = 18;
-  const bx = padL + plotW - bwBadge - 6;
-  const by = Math.min(Math.max(sliceY - bhBadge / 2, padT + 4), padT + plotH - bhBadge - 4);
-  ctx.fillStyle = 'rgba(12,12,18,0.85)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, bwBadge, bhBadge, 5);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.fillText(badgeText, bx + bwBadge / 2, by + 12.5);
   ctx.restore();
 }
 
