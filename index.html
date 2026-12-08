@@ -42,13 +42,13 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .segmented {
-    display: grid; grid-template-columns: repeat(6, 1fr);
+    display: grid; grid-template-columns: repeat(5, 1fr);
     background: var(--panel2); border-radius: 10px; padding: 3px;
     border: 1px solid var(--border);
   }
   .segmented button {
     border: none; background: transparent; color: var(--muted);
-    font-size: 12.5px; font-weight: 600; padding: 7px 3px; border-radius: 7px;
+    font-size: 13px; font-weight: 600; padding: 7px 4px; border-radius: 7px;
     cursor: pointer; transition: background 0.15s, color 0.15s;
   }
   .segmented button.active { background: #2c2c36; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); }
@@ -120,7 +120,6 @@
       <button data-mode="sum">Sum</button>
       <button data-mode="curve" class="active">Spiral</button>
       <button data-mode="domain">Domain</button>
-      <button data-mode="magnitude">|ζ(s)|</button>
       <button data-mode="primes">Primes</button>
       <button data-mode="frft">FrFT</button>
     </div>
@@ -609,7 +608,6 @@ const HASH_TO_MODE = {
   sum: 'sum', series: 'sum',
   spiral: 'curve', curve: 'curve',
   domain: 'domain',
-  magnitude: 'magnitude', abs: 'magnitude', zeta: 'magnitude',
   primes: 'primes',
   frft: 'frft',
 };
@@ -642,7 +640,7 @@ function applyMode(mode, { updateHash = true } = {}) {
   updatePlayBtn();
   document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
   sumControls.classList.toggle('hidden', mode !== 'sum');
-  lineControls.classList.toggle('hidden', mode === 'sum' || mode === 'domain' || mode === 'primes' || mode === 'frft');
+  lineControls.classList.toggle('hidden', mode !== 'curve');
   domainControls.classList.toggle('hidden', mode !== 'domain');
   primesControls.classList.toggle('hidden', mode !== 'primes');
   frftControls.classList.toggle('hidden', mode !== 'frft');
@@ -1653,72 +1651,6 @@ function drawDomain(w, h) {
   }
 }
 
-function drawMagnitude(w, h) {
-  ctx.clearRect(0, 0, w, h);
-  const padL = 36, padR = 16, padT = 20, padB = 30;
-  const plotW = w - padL - padR;
-  const plotH = h - padT - padB;
-  const tMax = Math.max(state.tMax, 5);
-  const yMax = 4.0;
-  const zeroY = padT + plotH;
-
-  // Baseline
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(padL, zeroY); ctx.lineTo(padL + plotW, zeroY);
-  ctx.stroke();
-
-  // Zero markers
-  ctx.save();
-  ctx.setLineDash([3, 3]);
-  ctx.strokeStyle = 'rgba(250,204,21,0.32)';
-  ctx.fillStyle = 'rgba(250,204,21,0.75)';
-  ctx.font = '10px ui-monospace, Menlo, monospace';
-  ctx.textAlign = 'center';
-  KNOWN_ZEROS.forEach((zt, idx) => {
-    if (zt > tMax) return;
-    const x = padL + (zt / tMax) * plotW;
-    ctx.beginPath();
-    ctx.moveTo(x, padT); ctx.lineTo(x, zeroY);
-    ctx.stroke();
-    ctx.fillText(`ρ${idx + 1}`, x, padT - 5);
-  });
-  ctx.restore();
-
-  const steps = 450;
-  // Re(zeta)
-  ctx.strokeStyle = 'rgba(167,139,250,0.5)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  let started = false;
-  for (let i = 0; i <= steps; i++) {
-    const t = tMax * i / steps;
-    const z = zeta(state.sigma, t);
-    if (!Number.isFinite(z[0])) continue;
-    const x = padL + (t / tMax) * plotW;
-    const y = zeroY - (Math.min(Math.max(z[0], 0), yMax) / yMax) * plotH;
-    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-
-  // |zeta|
-  ctx.strokeStyle = '#38d9f5';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  started = false;
-  for (let i = 0; i <= steps; i++) {
-    const t = tMax * i / steps;
-    const z = zeta(state.sigma, t);
-    const mag = cAbs(z);
-    if (!Number.isFinite(mag)) continue;
-    const x = padL + (t / tMax) * plotW;
-    const y = zeroY - (Math.min(mag, yMax) / yMax) * plotH;
-    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-}
-
 function getPrimesUpTo(n) {
   const isPrime = new Uint8Array(n + 1).fill(1);
   isPrime[0] = isPrime[1] = 0;
@@ -2461,11 +2393,10 @@ function resize() {
 function render() {
   updateReadout();
   if (state.mode === 'sum') drawSum(cssW, cssH);
-  else if (state.mode === 'curve') drawSpiral(cssW, cssH);
   else if (state.mode === 'domain') drawDomain(cssW, cssH);
   else if (state.mode === 'primes') drawPrimes(cssW, cssH);
   else if (state.mode === 'frft') drawFrFT(cssW, cssH);
-  else drawMagnitude(cssW, cssH);
+  else drawSpiral(cssW, cssH);
 }
 
 function tick() {
