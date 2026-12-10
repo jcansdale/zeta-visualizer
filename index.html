@@ -42,7 +42,7 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .segmented {
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(6, 1fr);
     background: var(--panel2); border-radius: 10px; padding: 3px;
     border: 1px solid var(--border);
   }
@@ -103,41 +103,23 @@
     padding: 4px 8px; font-size: 13px; border-radius: 7px;
     color: var(--muted); background: var(--panel2);
   }
-  .btn.help-btn {
-    padding: 4px 9px; font-size: 13px; font-weight: 700; border-radius: 7px;
-    color: var(--cyan); background: rgba(56,217,245,0.1);
-    border-color: rgba(56,217,245,0.35);
-  }
-  .help-backdrop {
-    position: fixed; inset: 0; z-index: 100;
-    background: rgba(0,0,0,0.72);
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-    display: flex; align-items: center; justify-content: center;
-    padding: calc(16px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
-  }
-  .help-sheet {
-    width: 100%; max-width: 620px; max-height: 100%;
-    background: var(--panel); border: 1px solid rgba(255,255,255,0.16);
-    border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.7);
-    display: flex; flex-direction: column; overflow: hidden;
+  .help-view {
+    position: absolute; inset: 0;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 16px 16px 22px;
     user-select: text; -webkit-user-select: text;
   }
-  .help-header {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 14px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+  .help-content {
+    max-width: 680px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 11px;
   }
-  .help-header h2 { margin: 0; font-size: 16px; font-weight: 700; }
-  .help-header .subtitle { font-size: 12px; color: var(--muted); margin-top: 2px; }
-  .help-body {
-    overflow-y: auto; -webkit-overflow-scrolling: touch;
-    padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 11px;
-  }
+  .help-intro h2 { margin: 0; font-size: 17px; font-weight: 700; }
+  .help-intro p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
   .help-card {
     background: var(--panel2); border: 1px solid var(--border);
-    border-radius: 12px; padding: 12px 13px;
+    border-radius: 12px; padding: 12px 14px;
     display: flex; flex-direction: column; gap: 6px;
   }
-  .help-card.is-current { border-color: rgba(56,217,245,0.55); background: rgba(56,217,245,0.06); }
   .help-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .help-card-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
   .help-step {
@@ -145,10 +127,6 @@
     background: rgba(56,217,245,0.16); color: var(--cyan);
     font-family: ui-monospace, "SF Mono", monospace; font-size: 12px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  }
-  .help-badge {
-    font-size: 10.5px; font-weight: 600; color: var(--cyan);
-    background: rgba(56,217,245,0.14); padding: 2px 7px; border-radius: 999px;
   }
   .help-actions { display: flex; gap: 6px; }
   .help-jump {
@@ -175,14 +153,14 @@
     <div class="title-row">
       <div class="title">Riemann ζ(s) Visualizer</div>
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-        <div class="readout" id="readout">s = 0.50 +35.000i | ζ(s) = ...</div>
-        <button class="btn help-btn" id="helpBtn" title="Guide to visualizations">?</button>
+        <div class="readout" id="readout">Guide — 5 visualizations</div>
         <button class="btn reload" id="reloadBtn" title="Reload app">↻</button>
       </div>
     </div>
     <div class="segmented" id="modeTabs">
+      <button data-mode="help" class="active">Help</button>
       <button data-mode="sum">Sum</button>
-      <button data-mode="curve" class="active">Spiral</button>
+      <button data-mode="curve">Spiral</button>
       <button data-mode="domain">Domain</button>
       <button data-mode="primes">Primes</button>
       <button data-mode="frft">FrFT</button>
@@ -192,6 +170,97 @@
   <div class="stage" id="stage">
     <canvas id="canvas"></canvas>
     <div class="hint" id="hint">Origin (yellow ring) = zeros of ζ(s)</div>
+    <div class="help-view hidden" id="helpView">
+      <div class="help-content">
+        <div class="help-intro">
+          <h2>Guide to the Visualizations</h2>
+          <p>Five stages from computing a single ζ(s) value to prime ↔ zero diffraction.</p>
+        </div>
+
+        <section class="help-card">
+          <div class="help-card-head">
+            <div class="help-card-title">
+              <span class="help-step">1</span>
+              <span>Sum — Building a Single Point ζ(s)</span>
+            </div>
+            <div class="help-actions">
+              <button class="help-jump" data-jump="sum">Open →</button>
+            </div>
+          </div>
+          <p>Shows how each term <code>1/nˢ</code> is a complex arrow of length <code>n⁻ᵟ</code> rotated by <code>−t·ln n</code>, added tip-to-tail to form <code>ζ(σ + it)</code>.</p>
+          <ul>
+            <li><strong>Σ 1/nˢ:</strong> The direct series — spirals into <code>ζ(s)</code> for <code>σ &gt; 1</code>, but unwinds outward forever when <code>σ ≤ 1</code>.</li>
+            <li><strong>η(s) Alt:</strong> Flips even signs (<code>1 − 1/2ˢ + 1/3ˢ − …</code>) so it converges for <code>σ &gt; 0</code>, then divides by <code>(1 − 2¹⁻ˢ)</code> (dashed gold arrow) to recover <code>ζ(s)</code>.</li>
+            <li><strong>Euler–Mac:</strong> Adds the closed-form integral tail (dashed orange arrow) to jump from the orbiting sum straight to <code>ζ(s)</code>.</li>
+          </ul>
+          <p class="help-tip"><strong>Try:</strong> Hover or tap any arrow — including the dashed lines — to inspect its exact equation and complex value.</p>
+        </section>
+
+        <section class="help-card">
+          <div class="help-card-head">
+            <div class="help-card-title">
+              <span class="help-step">2</span>
+              <span>Spiral — The Critical Line &amp; Zeros</span>
+            </div>
+            <div class="help-actions">
+              <button class="help-jump" data-jump="curve">Open →</button>
+            </div>
+          </div>
+          <p>Sweeps <code>t</code> upward along a vertical line <code>s = σ + it</code> and traces the path of <code>ζ(s)</code> through the complex plane.</p>
+          <p>Every loop that passes directly through the <strong>yellow origin ring</strong> (<code>0 + 0i</code>) marks a non-trivial zero <code>ρ₁, ρ₂, …</code>. The <strong>Riemann Hypothesis</strong> says every non-trivial zero lies on <code>σ = 0.5</code>.</p>
+          <p class="help-tip"><strong>Try:</strong> Press <strong>▶ Animate</strong> or tap <code>ρ₁…ρ₆</code>, then nudge <code>σ</code> slightly off <code>0.50</code> to watch the loops miss the origin.</p>
+        </section>
+
+        <section class="help-card">
+          <div class="help-card-head">
+            <div class="help-card-title">
+              <span class="help-step">3</span>
+              <span>Domain — The Complex Landscape</span>
+            </div>
+            <div class="help-actions">
+              <button class="help-jump" data-jump="domain">Open →</button>
+            </div>
+          </div>
+          <p>Color-maps <code>ζ(s)</code> across the entire 2D complex plane: <strong>hue</strong> encodes phase angle and <strong>brightness / contour rings</strong> encode magnitude <code>|ζ(s)|</code>.</p>
+          <p>Dark pinpricks where all rainbow hues meet are <strong>zeros</strong> (lining up along the dashed critical line <code>σ = 0.5</code>); the bright white burst at <code>s = 1</code> is the <strong>pole</strong>.</p>
+          <p class="help-tip"><strong>Try:</strong> Drag anywhere on the map to probe <code>s → ζ(s)</code> live.</p>
+        </section>
+
+        <section class="help-card">
+          <div class="help-card-head">
+            <div class="help-card-title">
+              <span class="help-step">4</span>
+              <span>Primes — Zeros ↔ Primes Duality</span>
+            </div>
+            <div class="help-actions">
+              <button class="help-jump" data-jump="primes">Open →</button>
+            </div>
+          </div>
+          <p>Reveals Riemann's explicit formula connecting the zeta zeros directly to the prime numbers:</p>
+          <ul>
+            <li><strong>Explicit ψ(x) / Resonance:</strong> Adds one cosine wave per zeta zero (<code>K = 1…100</code>) to sculpt sharp steps/spikes at every prime and prime power.</li>
+            <li><strong>Primes → Zeros:</strong> Reverses the transform — summing waves at <code>ln(pᵏ)</code> cancels everywhere except bright spikes at the zeta zeros <code>γ₁, γ₂, …</code>.</li>
+          </ul>
+          <p class="help-tip"><strong>Try:</strong> Hit <strong>▶ Animate</strong> to watch the prime staircase sharpen as more zeros are added.</p>
+        </section>
+
+        <section class="help-card">
+          <div class="help-card-head">
+            <div class="help-card-title">
+              <span class="help-step">5</span>
+              <span>FrFT — Prime ↔ Zero Diffraction</span>
+            </div>
+            <div class="help-actions">
+              <button class="help-jump" data-jump="frft">1D →</button>
+              <button class="help-jump" data-jump="frft2d">2D Map →</button>
+            </div>
+          </div>
+          <p>Uses the <strong>Fractional Fourier Transform</strong> to rotate continuously from <code>θ = 0°</code> (<strong>primes &amp; prime powers</strong> at <code>ln pᵏ</code>) to <code>θ = 90°</code> (<strong>zeta zeros</strong> <code>γₙ</code>) — the exact same wave physics as shining a laser through pinholes spaced at <code>ln pᵏ</code>.</p>
+          <p><strong>2D Map</strong> stacks all angles <code>0°→90°</code> into one diffraction image. Primes are marked in cyan and prime powers (<code>2²</code>, <code>5²</code>, <code>3³</code>, …) in indigo.</p>
+          <p class="help-tip"><strong>Try:</strong> Open <strong>2D Map</strong>, then scroll or pinch to zoom up to <code>40×</code> and drag to pan through the interference web.</p>
+        </section>
+      </div>
+    </div>
   </div>
 
   <div class="controls hidden" id="sumControls">
@@ -310,107 +379,6 @@
     <div class="slider-row">
       <span class="slider-label" id="frftPMaxLabel">P ≤ 300</span>
       <input type="range" class="purple" id="frftPMaxSlider" min="0" max="1000" step="1" value="878">
-    </div>
-  </div>
-</div>
-
-<div class="help-backdrop hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
-  <div class="help-sheet">
-    <div class="help-header">
-      <div>
-        <h2 id="helpTitle">Guide to the Visualizations</h2>
-        <div class="subtitle">Five stages from computing a single ζ(s) value to prime ↔ zero diffraction</div>
-      </div>
-      <button class="btn reload" id="helpCloseBtn" title="Close guide">✕</button>
-    </div>
-    <div class="help-body">
-      <section class="help-card" data-help-mode="sum">
-        <div class="help-card-head">
-          <div class="help-card-title">
-            <span class="help-step">1</span>
-            <span>Sum — Building a Single Point ζ(s)</span>
-            <span class="help-badge hidden">Current</span>
-          </div>
-          <div class="help-actions">
-            <button class="help-jump" data-jump="sum">Open →</button>
-          </div>
-        </div>
-        <p>Shows how each term <code>1/nˢ</code> is a complex arrow of length <code>n⁻ᵟ</code> rotated by <code>−t·ln n</code>, added tip-to-tail to form <code>ζ(σ + it)</code>.</p>
-        <ul>
-          <li><strong>Σ 1/nˢ:</strong> The direct series — spirals into <code>ζ(s)</code> for <code>σ &gt; 1</code>, but unwinds outward forever when <code>σ ≤ 1</code>.</li>
-          <li><strong>η(s) Alt:</strong> Flips even signs (<code>1 − 1/2ˢ + 1/3ˢ − …</code>) so it converges for <code>σ &gt; 0</code>, then divides by <code>(1 − 2¹⁻ˢ)</code> (dashed gold arrow) to recover <code>ζ(s)</code>.</li>
-          <li><strong>Euler–Mac:</strong> Adds the closed-form integral tail (dashed orange arrow) to jump from the orbiting sum straight to <code>ζ(s)</code>.</li>
-        </ul>
-        <p class="help-tip"><strong>Try:</strong> Hover or tap any arrow — including the dashed lines — to inspect its exact equation and complex value.</p>
-      </section>
-
-      <section class="help-card" data-help-mode="curve">
-        <div class="help-card-head">
-          <div class="help-card-title">
-            <span class="help-step">2</span>
-            <span>Spiral — The Critical Line &amp; Zeros</span>
-            <span class="help-badge hidden">Current</span>
-          </div>
-          <div class="help-actions">
-            <button class="help-jump" data-jump="curve">Open →</button>
-          </div>
-        </div>
-        <p>Sweeps <code>t</code> upward along a vertical line <code>s = σ + it</code> and traces the path of <code>ζ(s)</code> through the complex plane.</p>
-        <p>Every loop that passes directly through the <strong>yellow origin ring</strong> (<code>0 + 0i</code>) marks a non-trivial zero <code>ρ₁, ρ₂, …</code>. The <strong>Riemann Hypothesis</strong> says every non-trivial zero lies on <code>σ = 0.5</code>.</p>
-        <p class="help-tip"><strong>Try:</strong> Press <strong>▶ Animate</strong> or tap <code>ρ₁…ρ₆</code>, then nudge <code>σ</code> slightly off <code>0.50</code> to watch the loops miss the origin.</p>
-      </section>
-
-      <section class="help-card" data-help-mode="domain">
-        <div class="help-card-head">
-          <div class="help-card-title">
-            <span class="help-step">3</span>
-            <span>Domain — The Complex Landscape</span>
-            <span class="help-badge hidden">Current</span>
-          </div>
-          <div class="help-actions">
-            <button class="help-jump" data-jump="domain">Open →</button>
-          </div>
-        </div>
-        <p>Color-maps <code>ζ(s)</code> across the entire 2D complex plane: <strong>hue</strong> encodes phase angle and <strong>brightness / contour rings</strong> encode magnitude <code>|ζ(s)|</code>.</p>
-        <p>Dark pinpricks where all rainbow hues meet are <strong>zeros</strong> (lining up along the dashed critical line <code>σ = 0.5</code>); the bright white burst at <code>s = 1</code> is the <strong>pole</strong>.</p>
-        <p class="help-tip"><strong>Try:</strong> Drag anywhere on the map to probe <code>s → ζ(s)</code> live.</p>
-      </section>
-
-      <section class="help-card" data-help-mode="primes">
-        <div class="help-card-head">
-          <div class="help-card-title">
-            <span class="help-step">4</span>
-            <span>Primes — Zeros ↔ Primes Duality</span>
-            <span class="help-badge hidden">Current</span>
-          </div>
-          <div class="help-actions">
-            <button class="help-jump" data-jump="primes">Open →</button>
-          </div>
-        </div>
-        <p>Reveals Riemann's explicit formula connecting the zeta zeros directly to the prime numbers:</p>
-        <ul>
-          <li><strong>Explicit ψ(x) / Resonance:</strong> Adds one cosine wave per zeta zero (<code>K = 1…100</code>) to sculpt sharp steps/spikes at every prime and prime power.</li>
-          <li><strong>Primes → Zeros:</strong> Reverses the transform — summing waves at <code>ln(pᵏ)</code> cancels everywhere except bright spikes at the zeta zeros <code>γ₁, γ₂, …</code>.</li>
-        </ul>
-        <p class="help-tip"><strong>Try:</strong> Hit <strong>▶ Animate</strong> to watch the prime staircase sharpen as more zeros are added.</p>
-      </section>
-
-      <section class="help-card" data-help-mode="frft">
-        <div class="help-card-head">
-          <div class="help-card-title">
-            <span class="help-step">5</span>
-            <span>FrFT — Prime ↔ Zero Diffraction</span>
-            <span class="help-badge hidden">Current</span>
-          </div>
-          <div class="help-actions">
-            <button class="help-jump" data-jump="frft">1D →</button>
-            <button class="help-jump" data-jump="frft2d">2D Map →</button>
-          </div>
-        </div>
-        <p>Uses the <strong>Fractional Fourier Transform</strong> to rotate continuously from <code>θ = 0°</code> (<strong>primes &amp; prime powers</strong> at <code>ln pᵏ</code>) to <code>θ = 90°</code> (<strong>zeta zeros</strong> <code>γₙ</code>) — the exact same wave physics as shining a laser through pinholes spaced at <code>ln pᵏ</code>.</p>
-        <p><strong>2D Map</strong> stacks all angles <code>0°→90°</code> into one diffraction image. Primes are marked in cyan and prime powers (<code>2²</code>, <code>5²</code>, <code>3³</code>, …) in indigo.</p>
-        <p class="help-tip"><strong>Try:</strong> Open <strong>2D Map</strong>, then scroll or pinch to zoom up to <code>40×</code> and drag to pan through the interference web.</p>
-      </section>
     </div>
   </div>
 </div>
@@ -675,31 +643,12 @@ document.getElementById('reloadBtn').addEventListener('click', () => {
   location.replace(url.toString());
 });
 
-// Help guide modal
-const helpModal = document.getElementById('helpModal');
-function openHelp() {
-  helpModal.querySelectorAll('.help-card').forEach(card => {
-    const isCur = card.dataset.helpMode === state.mode;
-    card.classList.toggle('is-current', isCur);
-    const badge = card.querySelector('.help-badge');
-    if (badge) badge.classList.toggle('hidden', !isCur);
-  });
-  helpModal.classList.remove('hidden');
-}
-function closeHelp(shouldSync = true) {
-  helpModal.classList.add('hidden');
-  if (shouldSync && (!location.hash || location.hash.replace(/^#\/?/, '').toLowerCase() === 'help')) {
-    syncHash(true);
-  }
-}
-document.getElementById('helpBtn').addEventListener('click', openHelp);
-document.getElementById('helpCloseBtn').addEventListener('click', () => closeHelp(true));
-helpModal.addEventListener('click', (e) => {
-  if (e.target === helpModal) { closeHelp(true); return; }
+// Help tab jump buttons
+const helpView = document.getElementById('helpView');
+helpView.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-jump]');
   if (!btn) return;
   const target = btn.dataset.jump;
-  closeHelp(false);
   if (target === 'frft2d') {
     state.frft2D = true;
     applyMode('frft');
@@ -709,9 +658,6 @@ helpModal.addEventListener('click', (e) => {
   } else {
     applyMode(target);
   }
-});
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !helpModal.classList.contains('hidden')) closeHelp();
 });
 
 // Populate zero chips
@@ -809,6 +755,7 @@ function updatePrimeHint() {
 
 // Mode switching & URL hash routing
 const HASH_TO_MODE = {
+  help: 'help', guide: 'help',
   sum: 'sum', series: 'sum',
   spiral: 'curve', curve: 'curve',
   domain: 'domain',
@@ -843,6 +790,10 @@ function applyMode(mode, { updateHash = true } = {}) {
   state.playing = false;
   updatePlayBtn();
   document.querySelectorAll('#modeTabs button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  const isHelp = mode === 'help';
+  helpView.classList.toggle('hidden', !isHelp);
+  canvas.classList.toggle('hidden', isHelp);
+  hint.classList.toggle('hidden', isHelp);
   sumControls.classList.toggle('hidden', mode !== 'sum');
   lineControls.classList.toggle('hidden', mode !== 'curve');
   domainControls.classList.toggle('hidden', mode !== 'domain');
@@ -858,8 +809,6 @@ function applyMode(mode, { updateHash = true } = {}) {
     updatePrimeHint();
   } else if (mode === 'frft') {
     updateFrftHint();
-  } else {
-    hint.textContent = 'Cyan = |ζ(s)|   Purple = Re(ζ(s))   Dashed = zeros';
   }
   if (updateHash) syncHash();
   syncSliders();
@@ -869,17 +818,11 @@ function applyHashRoute() {
   const raw = location.hash.replace(/^#\/?/, '').trim().toLowerCase();
   const [tabSlug, subSlug] = raw.split('/');
   const qTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
-  const explicitRoute = Boolean(HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab]);
-  const mode = HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab] || 'curve';
+  const mode = HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab] || 'help';
   if (mode === 'frft' && subSlug !== undefined) {
     state.frft2D = (subSlug === '2d');
   }
   applyMode(mode, { updateHash: false });
-  if (!explicitRoute || raw === 'help') {
-    openHelp();
-  } else {
-    helpModal.classList.add('hidden');
-  }
 }
 
 document.getElementById('modeTabs').addEventListener('click', (e) => {
@@ -1320,6 +1263,10 @@ function fmtSigned(v, d) {
 }
 
 function updateReadout() {
+  if (state.mode === 'help') {
+    readout.textContent = 'Guide — 5 visualizations';
+    return;
+  }
   if (state.mode === 'sum') {
     const re = state.sigma, im = state.sumT;
     const z = zeta(re, im);
@@ -2602,6 +2549,7 @@ function resize() {
 
 function render() {
   updateReadout();
+  if (state.mode === 'help') return;
   if (state.mode === 'sum') drawSum(cssW, cssH);
   else if (state.mode === 'domain') drawDomain(cssW, cssH);
   else if (state.mode === 'primes') drawPrimes(cssW, cssH);
