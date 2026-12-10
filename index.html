@@ -251,8 +251,8 @@
               <span>FrFT — Prime ↔ Zero Diffraction</span>
             </div>
             <div class="help-actions">
-              <button class="help-jump" data-jump="frft">1D →</button>
               <button class="help-jump" data-jump="frft2d">2D Map →</button>
+              <button class="help-jump" data-jump="frft1d">1D →</button>
             </div>
           </div>
           <p>Uses the <strong>Fractional Fourier Transform</strong> to rotate continuously from <code>θ = 0°</code> (<strong>primes &amp; prime powers</strong> at <code>ln pᵏ</code>) to <code>θ = 90°</code> (<strong>zeta zeros</strong> <code>γₙ</code>) — the exact same wave physics as shining a laser through pinholes spaced at <code>ln pᵏ</code>.</p>
@@ -536,7 +536,7 @@ const state = {
   frftPSliderPos: 878, // log scale 0..1000 -> P in 2..600
   frftPMax: 300,
   frftZeros: 25,
-  frft2D: false,
+  frft2D: true,
   frftPhase: false,
   frftZoom: null,
   frftInteracting: false,
@@ -652,7 +652,7 @@ helpView.addEventListener('click', (e) => {
   if (target === 'frft2d') {
     state.frft2D = true;
     applyMode('frft');
-  } else if (target === 'frft') {
+  } else if (target === 'frft1d') {
     state.frft2D = false;
     applyMode('frft');
   } else {
@@ -764,7 +764,7 @@ const HASH_TO_MODE = {
 };
 function currentRouteHash() {
   if (state.mode === 'curve') return '#spiral';
-  if (state.mode === 'frft') return state.frft2D ? '#frft/2d' : '#frft';
+  if (state.mode === 'frft') return state.frft2D ? '#frft' : '#frft/1d';
   return '#' + state.mode;
 }
 function syncHash(replace = false) {
@@ -820,7 +820,8 @@ function applyHashRoute() {
   const qTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
   const mode = HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab] || 'help';
   if (mode === 'frft' && subSlug !== undefined) {
-    state.frft2D = (subSlug === '2d');
+    if (subSlug === '1d') state.frft2D = false;
+    else if (subSlug === '2d') state.frft2D = true;
   }
   applyMode(mode, { updateHash: false });
 }
