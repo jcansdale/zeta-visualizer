@@ -686,17 +686,20 @@ function openHelp() {
   });
   helpModal.classList.remove('hidden');
 }
-function closeHelp() {
+function closeHelp(shouldSync = true) {
   helpModal.classList.add('hidden');
+  if (shouldSync && (!location.hash || location.hash.replace(/^#\/?/, '').toLowerCase() === 'help')) {
+    syncHash(true);
+  }
 }
 document.getElementById('helpBtn').addEventListener('click', openHelp);
-document.getElementById('helpCloseBtn').addEventListener('click', closeHelp);
+document.getElementById('helpCloseBtn').addEventListener('click', () => closeHelp(true));
 helpModal.addEventListener('click', (e) => {
-  if (e.target === helpModal) { closeHelp(); return; }
+  if (e.target === helpModal) { closeHelp(true); return; }
   const btn = e.target.closest('button[data-jump]');
   if (!btn) return;
   const target = btn.dataset.jump;
-  closeHelp();
+  closeHelp(false);
   if (target === 'frft2d') {
     state.frft2D = true;
     applyMode('frft');
@@ -866,11 +869,17 @@ function applyHashRoute() {
   const raw = location.hash.replace(/^#\/?/, '').trim().toLowerCase();
   const [tabSlug, subSlug] = raw.split('/');
   const qTab = new URLSearchParams(location.search).get('tab')?.toLowerCase();
+  const explicitRoute = Boolean(HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab]);
   const mode = HASH_TO_MODE[tabSlug] || HASH_TO_MODE[qTab] || 'curve';
   if (mode === 'frft' && subSlug !== undefined) {
     state.frft2D = (subSlug === '2d');
   }
   applyMode(mode, { updateHash: false });
+  if (!explicitRoute || raw === 'help') {
+    openHelp();
+  } else {
+    helpModal.classList.add('hidden');
+  }
 }
 
 document.getElementById('modeTabs').addEventListener('click', (e) => {
